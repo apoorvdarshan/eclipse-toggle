@@ -2,15 +2,15 @@
 /**
  * Reference vs Eclipse, side by side at matching story moments → .shots/compare/compare.png (+ compare.json).
  *
- * Moments are matched by *story*, not by clock (our transition is ~2× faster than the reference video): the script
+ * Moments are matched by *story*, not by clock (our transition is faster than the reference video): the script
  * loads the live curves (src/core/choreo.ts), simulates the controller springs to find when each beat happens in our
  * timeline (knob leaving, crescent thinning, totality, light flooding, dusk, ring return, crescent emerging), runs
  * scripts/shot.mjs in deterministic video mode (toggle → light at 0.5 s, → dark at 3.6 s), picks those frames, and
  * stacks them next to the reference stills with ffmpeg (hstack/xstack). Labels are drawn with rsvg-convert when
  * available.
  *
- * With --strip it also writes strip-light.png / strip-dark.png: the toggle region every 1/15 s for the first 1.6 s
- * after each click (motion review: knob glide/linger, eclipse, diamond ring, light front).
+ * With --strip it also writes strip-light.png / strip-dark.png: the toggle region every 1/15 s for the first 2.0 s
+ * after each click (motion review: knob glide, the held full ring, diamond ring, light front, docking).
  *
  * Usage: node scripts/compare.mjs [--out .shots/compare] [--size 1280x720] [--solo a,b] [--without a,b]
  *                                 [--query "x=1"] [--strip] [--keep]
@@ -49,7 +49,7 @@ const [vw, vh] = size.split('x').map(Number);
 const fps = 30;
 const T_LIGHT = 0.5; // toggle → light
 const T_DARK = 3.6; // toggle → dark
-const SECONDS = 5.2;
+const SECONDS = 5.8;
 const refDir = path.join(root, '.reference');
 
 function run(cmd, a, opts = {}) {
@@ -67,23 +67,21 @@ try {
 } finally {
   rmSync(cacheDir, { recursive: true, force: true });
 }
-const { TIMING, computeChannels, createChannels, knobPose } = choreo;
+const { TIMING, computeChannels, createChannels, knobPose, knobTarget, timelineSubstep, TIMELINE_SUBSTEP } = choreo;
 
-/** Controller integration: exact critically damped p spring + under-damped knob spring in 1/600 s sub-steps. */
+/** Controller integration: the story-paced timeline + knob spring chasing knobTarget(p, pVel), 1/600 s sub-steps. */
 function stepSprings(st, target, dt) {
   if (!(dt > 0)) return;
-  const n = Math.max(1, Math.ceil(dt / (1 / 600)));
+  const n = Math.max(1, Math.ceil(dt / TIMELINE_SUBSTEP));
   const h = dt / n;
-  const omega = TIMING.omega;
-  const e = Math.exp(-omega * h);
   for (let i = 0; i < n; i++) {
-    const d = st.p - target;
-    const c = st.v + omega * d;
-    st.p = target + (d + c * h) * e;
-    st.v = (st.v - c * omega * h) * e;
-    if (st.p > 1) { st.p = 1; if (st.v > 0) st.v = 0; } else if (st.p < 0) { st.p = 0; if (st.v < 0) st.v = 0; }
-    st.kv += (-2 * TIMING.knobZeta * TIMING.knobOmega * st.kv - TIMING.knobOmega * TIMING.knobOmega * (st.k - knobPose(st.p))) * h;
+    timelineSubstep(st, target, h, false);
+    st.kv += (-2 * TIMING.knobZeta * TIMING.knobOmega * st.kv - TIMING.knobOmega * TIMING.knobOmega * (st.k - knobTarget(st.p, st.v))) * h;
     st.k += st.kv * h;
+  }
+  if (Math.abs(st.p - target) < 1e-3 && Math.abs(st.v) < 5e-3) {
+    st.p = target;
+    st.v = 0;
   }
 }
 
@@ -101,19 +99,20 @@ function simulate(toLight, seconds = 3, dt = 1 / 240) {
 const L = simulate(true);
 const D = simulate(false);
 const when = (rows, pred, fallback) => rows.find(pred)?.t ?? fallback;
+/** Middle of the held full ring (eclipse ≥ 0.475 up to the diamond / from the diamond on). */
 const mid = (rows) => {
-  const tot = rows.filter((r) => Math.abs(r.eclipse - 0.5) < 0.004);
-  return tot.length ? (tot[0].t + tot[tot.length - 1].t) / 2 : 0.5;
+  const ring = rows.filter((r) => r.eclipse >= 0.475 && r.eclipse <= 0.5 + 1e-6);
+  return ring.length ? (ring[0].t + ring[ring.length - 1].t) / 2 : 0.6;
 };
 const moments = [
   { ref: 'ref-00.2s-dark-rest', label: 'dark rest', toggle: null, dt: -0.25 },
   { ref: 'ref-01.0s-knob-leaving', label: 'knob leaving', toggle: 'light', dt: when(L, (r) => r.k >= 0.16, 0.25) },
   { ref: 'ref-01.6s-moon-to-ring', label: 'crescent → ring', toggle: 'light', dt: when(L, (r) => r.eclipse >= 0.36, 0.36) },
   { ref: 'ref-02.2s-eclipse-ring', label: 'totality', toggle: 'light', dt: mid(L) },
-  { ref: 'ref-03.0s-light-flooding', label: 'light flooding', toggle: 'light', dt: when(L, (r) => r.wave >= 0.32, 0.7) },
+  { ref: 'ref-03.0s-light-flooding', label: 'light flooding', toggle: 'light', dt: when(L, (r) => r.wave >= 0.45, 1.1) },
   { ref: 'ref-04.5s-light-rest', label: 'light rest', toggle: 'light', dt: 2.9 },
   { ref: 'ref-06.6s-to-dark-start', label: 'to dark: start', toggle: 'dark', dt: when(D, (r) => r.rays <= 0.75, 0.22) },
-  { ref: 'ref-07.1s-darkening', label: 'darkening', toggle: 'dark', dt: when(D, (r) => r.wave <= 0.3, 0.42) },
+  { ref: 'ref-07.1s-darkening', label: 'darkening', toggle: 'dark', dt: when(D, (r) => r.wave <= 0.45, 0.35) },
   { ref: 'ref-07.6s-eclipse-ring-return', label: 'ring returns', toggle: 'dark', dt: mid(D) },
   { ref: 'ref-08.6s-crescent-emerging', label: 'crescent emerging', toggle: 'dark', dt: when(D, (r) => r.eclipse <= 0.2, 1.0) },
 ];
@@ -224,7 +223,7 @@ if (args.strip) {
   for (const [name, t0] of [['light', T_LIGHT], ['dark', T_DARK]]) {
     const iT = Math.round(t0 * fps);
     const picks = [];
-    for (let k = 0; k < 24; k++) picks.push(iT - 1 + 1 + k * 2);
+    for (let k = 0; k < 30; k++) picks.push(Math.min(Math.round(SECONDS * fps) - 1, iT + k * 2));
     const tw = 400;
     const th = Math.round((tw * chh) / cw / 2) * 2;
     const ins = picks.flatMap((i) => ['-i', path.join(framesDir, `f${String(i).padStart(5, '0')}.jpg`)]);

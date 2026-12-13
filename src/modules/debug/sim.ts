@@ -1,5 +1,5 @@
 import type { Channels } from '../../core/types';
-import { TIMING, computeChannels, createChannels, knobPose } from '../../core/choreo';
+import { TIMELINE_SUBSTEP, TIMING, computeChannels, createChannels, knobPose, knobTarget, timelineSubstep } from '../../core/choreo';
 import { clamp } from '../../core/util/math';
 import { FRONT_MARKS as FM } from './style';
 
@@ -9,39 +9,25 @@ export interface Beat {
   t: number;
 }
 
-/** Knob spring sub-step (matches the controller). */
-const SUBSTEP = 1 / 600;
-
 /**
- * One frame of the controller's integration: p follows the target on an exact critically damped spring (ω), the knob
- * follows knobPose(p) on an under-damped spring (semi-implicit Euler in 1/600 s sub-steps).
+ * One frame of the controller's integration: p follows the target on the story-paced timeline (choreo
+ * `timelineSubstep`), the knob follows knobTarget(p, pVel) on an under-damped spring, interleaved in sub-steps.
  */
-export function stepSprings(
-  st: { p: number; v: number; k: number; kv: number },
-  target: number,
-  dt: number,
-  omega = TIMING.omega,
-): void {
+export function stepSprings(st: { p: number; v: number; k: number; kv: number }, target: number, dt: number, reduced = false): void {
   if (!(dt > 0)) return;
-  const n = Math.max(1, Math.ceil(dt / SUBSTEP));
+  const n = Math.max(1, Math.ceil(dt / TIMELINE_SUBSTEP));
   const h = dt / n;
-  const e = Math.exp(-omega * h);
   const kw = TIMING.knobOmega;
   const kz = TIMING.knobZeta;
   for (let i = 0; i < n; i++) {
-    const d = st.p - target;
-    const c = st.v + omega * d;
-    st.p = target + (d + c * h) * e;
-    st.v = (st.v - c * omega * h) * e;
-    if (st.p > 1) {
-      st.p = 1;
-      if (st.v > 0) st.v = 0;
-    } else if (st.p < 0) {
-      st.p = 0;
-      if (st.v < 0) st.v = 0;
-    }
-    st.kv += (-2 * kz * kw * st.kv - kw * kw * (st.k - knobPose(st.p))) * h;
+    timelineSubstep(st, target, h, reduced);
+    st.kv += (-2 * kz * kw * st.kv - kw * kw * (st.k - knobTarget(st.p, st.v))) * h;
     st.k += st.kv * h;
+  }
+  // Same settle snap as the controller (|Δp| < 1e-3, |v| < 5e-3).
+  if (Math.abs(st.p - target) < 1e-3 && Math.abs(st.v) < 5e-3) {
+    st.p = target;
+    st.v = 0;
   }
 }
 

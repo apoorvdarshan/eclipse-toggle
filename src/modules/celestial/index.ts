@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { ModuleFactory, Quality } from '../../core/types';
 import { GLSL_COMMON, GLSL_SHARED_UNIFORMS } from '../../core/glsl/common';
 import { PALETTE } from '../../core/palette';
-import { CELESTIAL_FRAG, CELESTIAL_VERT } from './shader';
+import { BODY, CELESTIAL_FRAG, CELESTIAL_VERT } from './shader';
+import { celestialShared } from './shared';
 
 /**
  * celestial — moon ⇄ eclipse ⇄ sun.
@@ -37,16 +38,19 @@ const create: ModuleFactory = (ctx) => {
     uCoronaColor: { value: PALETTE.corona.clone() },
     uPearl: { value: new THREE.Color('#fff8ee') },
     uSunColor: { value: PALETTE.sunCore.clone() },
+    uSunGold: { value: new THREE.Color('#f0c98e') },
+    // Saturated gold the cooling disc passes through (linear, luminance ≈ 1 so it carries the hot disc's energy).
+    uSunEmber: { value: new THREE.Color(1.56, 0.8, 0.24) },
     uSunInkColor: { value: PALETTE.light.ink.clone() },
     uDeepColor: { value: PALETTE.dark.deep.clone() },
     uShadowColor: { value: PALETTE.moonShadow.clone() },
     uMoonI: { value: 4.2 },
-    uRingI: { value: 2.6 },
-    uCoronaI: { value: 0.7 },
+    uRingI: { value: 2.8 },
+    uCoronaI: { value: 0.6 },
     uBeadI: { value: 1.0 },
-    uSunI: { value: 6.0 },
+    uSunI: { value: 3.4 },
     uEarthshine: { value: 0.006 },
-    uVignette: { value: 0.9 },
+    uVignette: { value: 0.96 },
     uHalo: { value: 1.0 },
     uDetail: { value: detailFor(ctx.quality) },
   };
@@ -81,12 +85,26 @@ const create: ModuleFactory = (ctx) => {
   tw(own.uRingI, 'ring intensity', 0, 16);
   tw(own.uCoronaI, 'corona', 0, 4);
   tw(own.uBeadI, 'diamond / beads', 0, 4);
-  tw(own.uSunI, 'sun intensity', 0, 20);
+  tw(own.uSunI, 'sun intensity', 0, 12);
   tw(own.uEarthshine, 'earthshine', 0, 0.2, 0.001);
   tw(own.uVignette, 'lens darkening', 0, 1);
   tw(own.uHalo, 'halo', 0, 3);
   const inertia = { amount: 1 };
   ctx.tweaks.add({ folder: F, target: inertia, key: 'amount', label: 'liquid inertia', min: 0, max: 3, step: 0.01 });
+
+  // The knob lens magnifies what lies under it about the knob centre; read its magnification once the knob exists
+  // (read-only; 1.07 is the knob's default if it is missing or renamed).
+  let glassUniforms: Record<string, THREE.IUniform> | null = null;
+  const magnify = (): number => {
+    if (!glassUniforms) {
+      const m = ctx.roots.glass.getObjectByName('knob.glass') as THREE.Mesh | undefined;
+      const mat = m?.material as THREE.ShaderMaterial | undefined;
+      if (mat?.uniforms) glassUniforms = mat.uniforms;
+    }
+    const v = glassUniforms?.uMagnify?.value;
+    return typeof v === 'number' && Number.isFinite(v) ? v : 1.07;
+  };
+  const tmpV = new THREE.Vector3();
 
   // Inertia spring state (offset of the body from the knob centre, toggle units).
   let offX = 0;
@@ -136,9 +154,19 @@ const create: ModuleFactory = (ctx) => {
       mesh.scale.set(sx, sy, 1);
       own.uMeshCenter.value.set(kx, ky);
       own.uMeshSize.value.set(sx, sy);
+
+      // Where the diamond bead appears on screen (through the lens): the lens aims its burst at it.
+      const rb = (BODY.R_MOON * (1 + BODY.SWELL) - 0.35 * BODY.RING_W) * own.uBodyScale.value;
+      const M = magnify();
+      const bx = kx + (own.uBodyCenter.value.x + BODY.NB[0] * rb - kx) * M;
+      const by = ky + (own.uBodyCenter.value.y + BODY.NB[1] * rb - ky) * M;
+      tmpV.set(bx, by, 0).applyMatrix4(L.matrix).project(ctx.cameras.main);
+      celestialShared.beadUV.set(tmpV.x * 0.5 + 0.5, tmpV.y * 0.5 + 0.5);
+      celestialShared.frame = f.frame;
     },
     dispose() {
       offQuality();
+      celestialShared.frame = -1;
       ctx.roots.backdrop.remove(mesh);
       geometry.dispose();
       material.dispose();

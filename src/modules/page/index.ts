@@ -49,7 +49,7 @@ const create: ModuleFactory = (ctx) => {
     ctx.events.emit('mute', { muted });
   };
 
-  const chrome = new Chrome(container, { mute: { muted: shownMuted, onToggle: () => setMuted(!state.muted) } });
+  const chrome = new Chrome(container, { mute: { muted: shownMuted, onToggle: () => setMuted(!state.muted) }, persistHint: !ctx.capture });
 
   let live = false;
   const goLive = (): void => {
@@ -91,6 +91,8 @@ const create: ModuleFactory = (ctx) => {
     probe = new LumaProbe(ctx.renderer, ctx.uniforms.tBackground, ctx.capture, () => {
       if (!probe) return;
       frame.luma = probe.values;
+      frame.lumaMin = probe.mins;
+      frame.lumaMax = probe.maxs;
       chrome.updateColors(frame);
     });
     ctx.addPostPass(probe.pass);
@@ -122,14 +124,14 @@ const create: ModuleFactory = (ctx) => {
     CHROME_TUNING.flipLo = tuning.flipLo;
     CHROME_TUNING.flipHi = Math.max(tuning.flipLo + 0.01, tuning.flipHi);
     CHROME_TUNING.frontTint = tuning.frontTint;
-    CHROME_TUNING.lumLo = tuning.lumLo;
-    CHROME_TUNING.lumHi = Math.max(tuning.lumLo + 0.01, tuning.lumHi);
+    CHROME_TUNING.inkBias = tuning.inkBias;
+    CHROME_TUNING.inkWidth = Math.max(0.02, tuning.inkWidth);
   };
   ctx.tweaks.add({ folder: 'page', target: tuning, key: 'flipLo', label: 'text flip from', min: 0, max: 1, step: 0.01, onChange: apply });
   ctx.tweaks.add({ folder: 'page', target: tuning, key: 'flipHi', label: 'text flip to', min: 0, max: 1, step: 0.01, onChange: apply });
   ctx.tweaks.add({ folder: 'page', target: tuning, key: 'frontTint', label: 'front warmth', min: 0, max: 2, step: 0.01, onChange: apply });
-  ctx.tweaks.add({ folder: 'page', target: tuning, key: 'lumLo', label: 'ink flip bg from', min: 0, max: 1, step: 0.01, onChange: apply });
-  ctx.tweaks.add({ folder: 'page', target: tuning, key: 'lumHi', label: 'ink flip bg to', min: 0, max: 1, step: 0.01, onChange: apply });
+  ctx.tweaks.add({ folder: 'page', target: tuning, key: 'inkBias', label: 'ink contrast bias', min: -1, max: 1, step: 0.01, onChange: apply });
+  ctx.tweaks.add({ folder: 'page', target: tuning, key: 'inkWidth', label: 'ink crossover width', min: 0.02, max: 1, step: 0.01, onChange: apply });
 
   let wasMoving = false;
 
@@ -165,6 +167,8 @@ const create: ModuleFactory = (ctx) => {
         if (moving && !wasMoving) probe.invalidate();
         probe.pass.enabled = moving && probe.ok;
         frame.luma = probe.reads > 0 ? probe.values : null;
+        frame.lumaMin = probe.reads > 0 ? probe.mins : null;
+        frame.lumaMax = probe.reads > 0 ? probe.maxs : null;
         frame.lumaLive = moving && probe.ok;
       }
       wasMoving = moving;

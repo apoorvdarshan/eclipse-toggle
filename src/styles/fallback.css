@@ -17,13 +17,17 @@
   --r0: 0px;
   --r1: 0px;
   --r2: 0px;
-  --ms: 0px;
-  --mx: 0px;
-  --my: 0px;
+  --r3: 0px;
+  --r4: 0px;
+  --b0: 0px;
+  --b1: 0px;
+  --b2: 0px;
+  --b3: 0px;
+  --b4: 0px;
   position: absolute;
   inset: 0;
   overflow: hidden;
-  background: #070608;
+  background: #030303;
   -webkit-tap-highlight-color: transparent;
 }
 @media (max-aspect-ratio: 17/20) {
@@ -36,28 +40,48 @@
 .fb-silk {
   position: absolute;
   inset: 0;
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: cover;
+  overflow: hidden;
   pointer-events: none;
 }
-/* The light front pours out of the knob: an organic soft blob (alpha bitmap from fallback.ts) scaled with the front radius. */
-.fb-silk--light,
-.fb-front {
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-size: var(--ms) var(--ms);
-  mask-size: var(--ms) var(--ms);
-  -webkit-mask-position: var(--mx) var(--my);
-  mask-position: var(--mx) var(--my);
+/* The cloth breathes very slowly (both looks in lock-step; the light front's mask stays on the unmoving parent). */
+.fb-silk__img {
+  position: absolute;
+  left: -2%;
+  top: -2%;
+  display: block;
+  width: 104%;
+  height: 104%;
+  transform-origin: 38% 56%;
+  animation: fb-breathe 31s ease-in-out infinite alternate;
+  will-change: transform;
 }
-.fb--plain-front .fb-silk--light {
-  -webkit-mask-image: radial-gradient(circle at var(--kpx) var(--kpy), #000 var(--r0), rgb(0 0 0 / 0.5) var(--r1), transparent var(--r2));
-  mask-image: radial-gradient(circle at var(--kpx) var(--kpy), #000 var(--r0), rgb(0 0 0 / 0.5) var(--r1), transparent var(--r2));
-  -webkit-mask-size: auto;
-  mask-size: auto;
-  -webkit-mask-position: 0 0;
-  mask-position: 0 0;
+@keyframes fb-breathe {
+  from {
+    transform: scale(1) rotate(0deg);
+  }
+  to {
+    transform: scale(1.028) rotate(-0.6deg) translate3d(-0.5%, 0.35%, 0);
+  }
+}
+/* Daylight pours out of the knob: the shared themeField() law — 1 − smoothstep(R − soft, R, d/far) — as a radial
+   mask (quarter-step stops of the smoothstep; radii written by fallback.ts). */
+.fb-silk--light {
+  -webkit-mask-image: radial-gradient(
+    circle at var(--kpx) var(--kpy),
+    #000 var(--r0),
+    rgb(0 0 0 / 0.844) var(--r1),
+    rgb(0 0 0 / 0.5) var(--r2),
+    rgb(0 0 0 / 0.156) var(--r3),
+    transparent var(--r4)
+  );
+  mask-image: radial-gradient(
+    circle at var(--kpx) var(--kpy),
+    #000 var(--r0),
+    rgb(0 0 0 / 0.844) var(--r1),
+    rgb(0 0 0 / 0.5) var(--r2),
+    rgb(0 0 0 / 0.156) var(--r3),
+    transparent var(--r4)
+  );
 }
 .fb-silk--light.is-full {
   -webkit-mask-image: none;
@@ -66,26 +90,36 @@
 .fb-silk--light.is-off {
   visibility: hidden;
 }
-/* The sun inside the knob lights the cloth around the toggle mid-transition. */
+/* The sun inside the knob lights the cloth just around the toggle mid-transition (tight, physically placed). */
 .fb-glow {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(circle at var(--kpx) var(--kpy), rgb(255 214 160 / 0.42), rgb(255 205 150 / 0.12) calc(var(--u) * 0.9), transparent calc(var(--u) * 2.2));
-  opacity: calc(var(--glow) * (1 - var(--th)) * 0.7);
+  background: radial-gradient(
+    circle at var(--kpx) var(--kpy),
+    rgb(255 224 186 / 0.3),
+    rgb(255 214 170 / 0.08) calc(var(--u) * 1.05),
+    transparent calc(var(--u) * 2.3)
+  );
+  opacity: calc(var(--glow) * (1 - var(--th)) * 0.6);
   mix-blend-mode: screen;
 }
-/* Low sunlight at the moving edge of the light front: warm going to day, cooler and softer going to dusk. */
+/* Low sun at the moving edge of the front — bump(d, R − soft/2, soft·0.4): warm toward day, cool toward dusk. */
 .fb-front {
+  --fc: color-mix(in oklab, rgb(206 214 228), rgb(255 206 150) calc(var(--th) * 100%));
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: color-mix(in oklab, rgb(214 220 230), rgb(255 200 132) calc(var(--th) * 100%));
-  opacity: calc(var(--en) * 0.36);
+  background: radial-gradient(
+    circle at var(--kpx) var(--kpy),
+    transparent var(--b0),
+    color-mix(in srgb, var(--fc) 37%, transparent) var(--b1),
+    var(--fc) var(--b2),
+    color-mix(in srgb, var(--fc) 37%, transparent) var(--b3),
+    transparent var(--b4)
+  );
+  opacity: calc(var(--en) * 0.26);
   mix-blend-mode: soft-light;
-}
-.fb--plain-front .fb-front {
-  display: none;
 }
 
 /* ───────── stage + switch ───────── */
@@ -263,7 +297,7 @@
   height: calc(var(--u) * 0.9);
   margin: calc(var(--u) * -0.45) 0 0 calc(var(--u) * -0.45);
   overflow: visible;
-  filter: drop-shadow(0 0 calc(var(--u) * (0.012 + var(--glow) * 0.06)) rgb(255 224 178 / calc((1 - var(--th)) * 0.32 + var(--glow) * 0.5)));
+  filter: drop-shadow(0 0 calc(var(--u) * (0.01 + var(--glow) * 0.03)) rgb(255 224 178 / calc((1 - var(--th)) * 0.28 + var(--glow) * 0.4)));
 }
 .fb-disc {
   fill: #f6efe2;
@@ -288,6 +322,12 @@
   animation: none !important;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .fb-silk__img {
+    animation: none;
+  }
+}
+
 @media (forced-colors: active) {
   .fb-switch {
     border: 2px solid ButtonText;
@@ -298,8 +338,4 @@
 }
 
 /* Portrait crops the 16:9 satin to a narrow strip: keep the lit folds of its left half in view. */
-@media (max-aspect-ratio: 17/20) {
-  .fb .fb-silk {
-    background-position: 24% 50%;
-  }
-}
+

@@ -7,6 +7,9 @@
  *  - Adaptive ladder (see adaptive.ts): EMA of the frame interval, hysteresis, work-time evidence from
  *    EXT_disjoint_timer_query_webgl2 or short readPixels "sync probes", so a rate-limited rAF (energy saver,
  *    30/48/50 Hz displays) never degrades quality for nothing.
+ *  - Never stutters: a quality change reallocates render targets, so decisions are only *applied* at rest (no
+ *    transition, drag or press for a moment); meanwhile the controller is paused so it can't double-step. Sync probes
+ *    (which serialise CPU and GPU for a few frames) only start at rest and abort the moment motion begins.
  *  - Idle: after 8 s at rest render every other frame (~30 fps); any input or transition restores 60 fps instantly.
  *  - Survives WEBGL_lose_context (queries dropped / re-acquired, warm-up after restore), resizes don't leak.
  *  - `?stats` HUD (hud.ts). Test hooks: `?qstart=tier` (initial tier, adaptation on), `?qidle=s` (idle delay,
@@ -241,8 +244,36 @@ const create: ModuleFactory = async (ctx) => {
     statusUntil = ms > 0 ? performance.now() + ms : Infinity;
   };
 
+  /**
+   * Calm gate. A decision moves the ladder at once, but the matching ctx.quality change (DPR / target reallocation:
+   * a one-frame hitch plus a visible sharpness change) waits for a calm moment: no transition, drag or press for
+   * CALM_MS, and no pointer/keyboard input for INPUT_QUIET_MS (after PENDING_MAX_MS of waiting, pointer motion alone
+   * no longer blocks it). The controller is not fed while a change is pending — its samples would describe the old rung.
+   */
+  const CALM_MS = 300;
+  const INPUT_QUIET_MS = 350;
+  const PENDING_MAX_MS = 4000;
+  let pending: string | null = null;
+  let pendingSince = 0;
+  let calmSince = performance.now();
+  let lastInput = 0;
+  let calm = true;
+  const calmFor = (now: number): number => (calm ? now - calmSince : 0);
+  const requestApply = (reason: string): void => {
+    if (!pending) pendingSince = performance.now();
+    pending = reason;
+  };
+  const flushPending = (now: number): void => {
+    if (!pending) return;
+    if (calmFor(now) < CALM_MS) return;
+    if (now - lastInput < INPUT_QUIET_MS && now - pendingSince < PENDING_MAX_MS) return;
+    const reason = pending;
+    pending = null;
+    if (apply(reason)) ctl.cooldownFor(); // ignore the reallocation spike
+  };
+
   const onDecision = (d: Decision): void => {
-    apply(`${d.kind === 'down' ? 'step down' : 'step up'} (${d.reason})`);
+    requestApply(`${d.kind === 'down' ? 'step down' : 'step up'} (${d.reason})`);
     setStatus(`${d.kind === 'down' ? '↓' : '↑'} ${d.to} · ${d.reason}`, 6000);
     if (verbose) {
       const work = d.work >= 0 ? `${d.work} ms` : 'n/a';
@@ -312,6 +343,7 @@ const create: ModuleFactory = async (ctx) => {
   /** Any input: back to full rate before the next animation frame. */
   const wake = (): void => {
     lastActive = performance.now();
+    lastInput = lastActive;
     if (appliedSkip !== 0) {
       if (ctx.loop.frameSkip === appliedSkip) ctx.loop.frameSkip = 0;
       appliedSkip = 0;
@@ -358,7 +390,7 @@ const create: ModuleFactory = async (ctx) => {
   /** HUD centre in screen uv (origin bottom-left), refreshed on resize. */
   const hudUV = { x: 0.1, y: 0.15, stale: true };
   /**
-   * Theme at the HUD: the shared radial light front (themeField in glsl/common.ts, minus its noise), so the panel
+   * Theme at the HUD: the shared radial light front (an exact mirror of themeField in glsl/common.ts), so the panel
    * turns pearl when daylight actually reaches the corner and smoky when dusk closes in from the edges.
    */
   const hudTheme = (): number => {
@@ -375,8 +407,8 @@ const create: ModuleFactory = async (ctx) => {
     const d = Math.hypot((hudUV.x - k.x) * a, hudUV.y - k.y);
     const far = Math.hypot(Math.max(k.x, 1 - k.x) * a, Math.max(k.y, 1 - k.y));
     const dn = d / Math.max(far, 1e-3);
-    const soft = 0.24;
-    const R = -0.02 + (1 + soft + 0.15 + 0.02) * ctx.ch.wave;
+    const soft = 0.32;
+    const R = -0.02 + (1 + soft + 0.05 + 0.02) * ctx.ch.wave; // = mix(-0.02, 1 + soft + 0.05, wave)
     return 1 - smoothstep(R - soft, R, dn);
   };
   const win = { t0: 0, frames: 0, sum: 0, cpu: 0, cpuN: 0, fps: -1, ms: -1, cpuMs: -1 };
@@ -613,6 +645,20 @@ const create: ModuleFactory = async (ctx) => {
         interval = 0;
       }
       busy = f.ch.energy > 0.08 || f.state.dragging || Math.abs(f.state.pVel) > 0.05;
+      const st = f.state;
+      const still =
+        !st.dragging &&
+        st.press < 0.01 &&
+        Math.abs(st.p - st.target) < 1e-3 &&
+        Math.abs(st.pVel) < 1e-3 &&
+        Math.abs(st.knobVel) < 2e-3 &&
+        f.ch.energy < 0.002;
+      if (still !== calm) {
+        calm = still;
+        calmSince = now;
+      }
+      // Motion started: a sync probe would serialise CPU and GPU right when frames matter most.
+      if (!calm && probe.active && !probe.manual) cancelProbe();
       const raw = timer ? timer.poll() : undefined;
       if (raw !== undefined) {
         timerEma = timerEma < 0 ? raw : timerEma + (raw - timerEma) * 0.12;
@@ -626,7 +672,7 @@ const create: ModuleFactory = async (ctx) => {
           if (implausible > 1500) timerTrust = 'untrusted';
         } else implausible = 0;
         hudSample(norm, raw);
-        if (!probe.active) {
+        if (!probe.active && !pending) {
           sampleIn.intervalMs = norm;
           sampleIn.gpuMs = timerTrust === 'trusted' ? raw : undefined;
           sampleIn.busy = busy;
@@ -635,15 +681,17 @@ const create: ModuleFactory = async (ctx) => {
         }
       }
       else if (dropSamples > 0) dropSamples--;
-      if (!validated && timer?.supported && (ctl.enabled || hud) && ctl.phase !== 'warmup' && !busy && !probe.active && timerEma >= 0) {
+      const restful = calmFor(now) >= CALM_MS;
+      if (!validated && timer?.supported && (ctl.enabled || hud) && ctl.phase !== 'warmup' && restful && !probe.active && timerEma >= 0) {
         validated = true; // one sync probe after warm-up decides whether the timer can be believed
         startProbe();
       }
-      if (!probe.active && ctl.probeRequest) startProbe();
-      if (hud && !probe.active && !busy && ctl.phase !== 'warmup' && now - lastHudProbe > 10000) {
+      if (!probe.active && ctl.probeRequest && restful) startProbe();
+      if (hud && !probe.active && restful && ctl.phase !== 'warmup' && now - lastHudProbe > 10000) {
         lastHudProbe = now;
         startProbe();
       }
+      flushPending(now);
       syncFrame = probe.active;
       updateIdle(f, now);
       // Timer queries cost a little each frame: run them only while they can still be believed or the HUD shows them.

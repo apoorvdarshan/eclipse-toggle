@@ -17,7 +17,14 @@ const TWEAKS: ReadonlyArray<readonly [keyof PostSettings, number, number, number
   ['streakThreshold', 0, 32, 0.1],
   ['streakLength', 0.02, 0.5, 0.005],
   ['streakComp', 0.25, 64, 0.25],
+  ['glare', 0, 8, 0.05],
+  ['glareCorePx', 0.5, 30, 0.5],
+  ['glareHaloPx', 2, 120, 1],
+  ['glareShafts', 0, 1, 0.01],
+  ['glarePow', 0.5, 6, 0.05],
   ['rays', 0, 8, 0.05],
+  ['raysPow', 0.5, 6, 0.05],
+  ['raysInnerPx', 0, 40, 0.5],
   ['raysGlow', 0, 1, 0.01],
   ['raysDensity', 0.1, 1, 0.01],
   ['raysDecay', 0.85, 1, 0.001],
@@ -68,9 +75,11 @@ function applyParams(params: URLSearchParams, s: PostSettings): void {
 }
 
 /**
- * post — the lens. Replaces the core OutputPass with one HDR pass: energy-conserving mip-chain bloom, the diamond-ring
- * burst (anamorphic streak + god rays, only while the flare lives), whisper CA, theme-aware vignette, AgX tone mapping
- * with a per-theme grade that follows the shared light front, luminance-weighted grain and triangular dither.
+ * post — the lens. Replaces the core OutputPass with one HDR pass: energy-conserving mip-chain bloom (threshold per
+ * pixel by the light front), the diamond-ring burst (a short anamorphic streak through the bead + a brief burst of
+ * rays radiating from it, only while the flare lives), whisper CA, then one tone curve for the whole frame (AgX toe;
+ * the day blends Khronos Neutral into the highlights by the global theme channel), a global per-theme grade and
+ * vignette, luminance-weighted grain and triangular dither.
  */
 const create: ModuleFactory = async (ctx) => {
   const settings: PostSettings = { ...DEFAULT_SETTINGS };

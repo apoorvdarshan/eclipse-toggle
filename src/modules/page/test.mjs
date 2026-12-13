@@ -117,8 +117,13 @@ try {
     const ets = rec.map((r) => Number(r.et)).filter((v) => !Number.isNaN(v));
     const monotonic = ets.every((v, i) => i === 0 || v >= ets[i - 1] - 1e-6);
     check('--eclipse-t monotonic during dark→light', monotonic);
+    // Animated, not stepped: several distinct values and no big jump between consecutive frames (the count alone
+    // depends on the headless frame rate and on how fast the choreography's theme curve rises).
     const distinct = new Set(rec.map((r) => r.et)).size;
-    check('--eclipse-t animated (many steps)', distinct > 20, String(distinct));
+    let maxJump = 0;
+    for (let i = 1; i < ets.length; i++) maxJump = Math.max(maxJump, Math.abs(ets[i] - ets[i - 1]));
+    const fps = rec.length > 1 ? Math.round(((rec.length - 1) * 1000) / (rec[rec.length - 1].t - rec[0].t)) : 0;
+    check('--eclipse-t animated (continuous, no big jumps)', distinct >= 8 && maxJump < 0.3, `${distinct} values, max frame jump ${maxJump.toFixed(3)}, ${fps} fps`);
     const hintHidden = await page.evaluate(() => document.querySelector('.ec-hint').hidden);
     check('hint dismissed after first interaction', hintHidden);
     const statusLight = await page.evaluate(() => Number(getComputedStyle(document.querySelector('.ec-status__word--light')).opacity));

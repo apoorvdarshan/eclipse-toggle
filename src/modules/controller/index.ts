@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { AppContext, FrameInfo, Module, ModuleFactory, ScrubPose, Theme, ToggleState } from '../../core/types';
-import { TIMING, knobPose } from '../../core/choreo';
+import { RUSH_DECAY, TIMING, knobPose, knobTarget, rushOnToggle, timelineSubstep } from '../../core/choreo';
 import { knobLocalX } from '../../core/layout';
 import { clamp, damp } from '../../core/util/math';
 import { SUBSTEP, critStep, ease01, flickVelocity, knobPoseSlope, knobToP, rubberBand, sdRoundBox, type Sample } from './physics';
@@ -12,9 +12,11 @@ import type { Viz } from './viz';
 /**
  * controller — input, physics, timeline, accessibility.
  *
- * Owns ToggleState: `p` follows `target` on an exact critically damped spring (TIMING.omega), the knob follows
- * knobPose(p) on an under-damped spring (liquid lag + overshoot), dragging the knob scrubs the eclipse, and a real
- * <button role="switch"> over the track provides focus, keyboard, screen-reader and pointer input.
+ * Owns ToggleState: `p` follows `target` on the story-paced timeline (choreo `timelineSubstep`: a velocity servo
+ * chasing the choreographed pace — glide, a held breath across the full ring, sunrise — and a critically damped
+ * landing), the knob follows knobTarget(p, pVel) on an under-damped spring (liquid lag + overshoot), dragging the knob
+ * scrubs the eclipse, and a real <button role="switch"> over the track provides focus, keyboard, screen-reader and
+ * pointer input.
  */
 
 /** Sources that come from a person (haptics; persistence; they also release a held debug scrub). */
@@ -133,6 +135,10 @@ class Controller implements Module {
   private it: Interaction | null = null;
   private readonly ptr = { inside: false, has: false, x: 0, y: 0 };
   private readonly vel = { press: 0, hover: 0, focus: 0 };
+  /** Scratch timeline state (p, pVel) for the sub-stepped integration. */
+  private readonly tl = { p: 0, v: 0 };
+  /** 0..1: set when the user reverses a transition in flight (lifts the held pace so the way back is brisk), decays. */
+  private rush = 0;
   /** Magnetic lean offset added to the knob's rest pose (knob units) and its velocity. */
   private lean = 0;
   private leanVel = 0;
@@ -181,6 +187,7 @@ class Controller implements Module {
       s.pVel = 0;
       s.knob = knobPose(target);
       s.knobVel = 0;
+      this.rush = 0;
       this.moving = false;
       this.pulseUntil = -Infinity;
       this.lean = 0;
@@ -191,6 +198,7 @@ class Controller implements Module {
       }
     } else if (s.p !== target) this.moving = true;
     if (!changed) return;
+    if (!opts.instant) this.rush = Math.max(this.rush, rushOnToggle(s.p, s.pVel, target));
     this.syncAria();
     if (PERSIST_SOURCES.has(source) && !this.ctx.capture) storeTheme(target);
     if (USER_SOURCES.has(source)) haptic(8);
@@ -244,49 +252,43 @@ class Controller implements Module {
     this.viz = null;
   }
 
-  /** p → target (exact critically damped), knob → knobPose(p) (under-damped), integrated together in sub-steps. */
+  /**
+   * p → target on the paced timeline (reduced motion: a quick critically damped spring), knob → knobTarget(p, pVel)
+   * (under-damped), integrated together in sub-steps so the knob sees p move within the frame.
+   */
   private stepFree(dt: number): void {
     const s = this.s;
     const reduced = s.reducedMotion;
     if (dt > 0) {
-      const omega = reduced ? TIMING.reducedOmega : TIMING.omega;
       const kw = TIMING.knobOmega;
       const kz = TIMING.knobZeta;
       const target = s.target;
       const lean = reduced ? 0 : this.lean;
       const n = Math.max(1, Math.ceil(dt / SUBSTEP));
       const h = dt / n;
-      const e = Math.exp(-omega * h);
-      let p = s.p;
-      let v = s.pVel;
+      const tl = this.tl;
+      tl.p = s.p;
+      tl.v = s.pVel;
       let k = s.knob;
       let kv = s.knobVel;
+      const rush = this.rush;
       for (let i = 0; i < n; i++) {
-        const d = p - target;
-        const c = v + omega * d;
-        p = target + (d + c * h) * e;
-        v = (v - c * omega * h) * e;
-        if (p > 1) {
-          p = 1;
-          if (v > 0) v = 0;
-        } else if (p < 0) {
-          p = 0;
-          if (v < 0) v = 0;
-        }
+        timelineSubstep(tl, target, h, reduced, rush);
         if (!reduced) {
-          kv += (-2 * kz * kw * kv - kw * kw * (k - knobPose(p) - lean)) * h;
+          kv += (-2 * kz * kw * kv - kw * kw * (k - knobTarget(tl.p, tl.v) - lean)) * h;
           k += kv * h;
         }
       }
       if (reduced) {
         // Reduced motion: no lag, no overshoot — the knob is exactly on its pose.
-        k = knobPose(p);
-        kv = knobPoseSlope(p) * v;
+        k = knobPose(tl.p);
+        kv = knobPoseSlope(tl.p) * tl.v;
       }
-      s.p = p;
-      s.pVel = v;
+      s.p = tl.p;
+      s.pVel = tl.v;
       s.knob = k;
       s.knobVel = kv;
+      this.rush *= Math.exp(-RUSH_DECAY * dt);
     }
     if (Math.abs(s.p - s.target) < SETTLE_EPS && Math.abs(s.pVel) < SETTLE_VEL) {
       s.p = s.target;
@@ -296,6 +298,7 @@ class Controller implements Module {
         s.knob = kp;
         s.knobVel = 0;
       }
+      this.rush = 0;
       if (this.moving) {
         this.moving = false;
         this.ctx.events.emit('settle', { theme: s.target });

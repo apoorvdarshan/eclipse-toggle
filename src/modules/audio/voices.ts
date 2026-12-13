@@ -73,11 +73,15 @@ const BELL: readonly Partial[] = [
   { r: 4.162, a: 0.055, att: 0.0015, t: 0.15 },
   { r: 5.434, a: 0.03, att: 0.0015, t: 0.09 },
 ];
-/** Halo: octave-up chord tones (D♭6 F6 A♭6) that swell slowly in the reverb only — the tail lifts as daylight floods in. */
+/**
+ * Bloom: octave-up chord tones (D♭6 F6 A♭6, plus a quiet C7 shimmer) whose level follows the diamond-ring flash itself
+ * (`ch.flare`), mostly into the reverb — the chord's air brightens exactly as the bead flares and lingers as it fades.
+ */
 const HALO: readonly { m: number; a: number }[] = [
   { m: 85, a: 0.5 },
   { m: 89, a: 0.4 },
   { m: 92, a: 0.3 },
+  { m: 96, a: 0.12 },
 ];
 /** Glass (free-bar mode ratios) for the totality ping. */
 const GLASS: readonly Partial[] = [
@@ -348,10 +352,6 @@ export function playChime(bus: Bus, t: number, o: ToneOptions): Voice {
     }
     if (!o.reduced) end = Math.max(end, swell(ac, ng, vo, f0 + 0.55 + 0.23 * i, 0.35, t0, 0.12, 0.42, t60));
   }
-  if (!o.reduced) {
-    const halo = vo.wet(o.level * 0.075);
-    for (const h of HALO) end = Math.max(end, swell(ac, halo, vo, midiHz(h.m + o.transpose), h.a, t + 0.12, 0.3, 0.8, 2.8));
-  }
   vo.finish();
   return new OneShot('chime', t, end, vo);
 }
@@ -601,6 +601,62 @@ export class AirVoice {
   }
 
   release(t: number, fade = 0.25): void {
+    if (this.released) return;
+    this.released = true;
+    this.vo.fade(t, fade);
+  }
+}
+
+/**
+ * The bloom at the diamond ring: glassy octave-up chord tones (each with a +1.9 ¢ twin for a slow crystal beat)
+ * whose level is driven every frame by the flash envelope `ch.flare` — a quick swell as the bead flares, a slower
+ * release as it fades — so it lands exactly with the picture however the choreography is timed. Mostly wet: the
+ * reverb carries it on after the flash. Falls silent on its own if the frame loop stalls.
+ */
+export class BloomVoice {
+  readonly kind = 'bloom' as const;
+  private readonly vo: VoiceOut;
+  private readonly lvl: GainNode;
+  private env = 0;
+  private lastSet = -1e9;
+  private released = false;
+  constructor(bus: Bus, t: number, o: { level: number; send: number; transpose: number }) {
+    const ac = bus.ac;
+    this.vo = new VoiceOut(bus, o.level, o.send);
+    this.lvl = gainNode(ac, 0);
+    const lp = biquad(ac, 'lowpass', 6200, 0.5);
+    this.lvl.connect(lp);
+    lp.connect(this.vo.out);
+    HALO.forEach((h, i) => {
+      const f = midiHz(h.m + o.transpose);
+      const np = panNode(ac, i % 2 ? 0.3 : -0.3);
+      np.connect(this.lvl);
+      for (const ratio of [1, 1.0011]) {
+        const osc = ac.createOscillator();
+        osc.frequency.value = f * ratio;
+        const g = gainNode(ac, h.a * 0.5);
+        osc.connect(g);
+        g.connect(np);
+        osc.start(t);
+        this.vo.track(osc);
+      }
+    });
+    this.vo.finish();
+  }
+  /** Follow the flash: attack ≈ 30 ms, release ≈ 0.28 s (the reverb carries the rest). */
+  drive(now: number, flare: number, k: number): void {
+    if (this.released) return;
+    const target = k * Math.pow(Math.max(0, flare), 1.15);
+    const rising = target > this.env;
+    if (Math.abs(target - this.env) < 1e-4 && now - this.lastSet < 0.15) return;
+    this.env = target;
+    this.lastSet = now;
+    glide(this.lvl.gain, target, now, rising ? 0.03 : 0.28, 0.45);
+  }
+  get level(): number {
+    return this.env;
+  }
+  release(t: number, fade = 0.6): void {
     if (this.released) return;
     this.released = true;
     this.vo.fade(t, fade);

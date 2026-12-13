@@ -22,19 +22,48 @@ export interface ChromeFrame {
    * and whether to use it (only while a transition is running). See lumaProbe.ts.
    */
   luma?: Float32Array | null;
+  /** Darkest / brightest measured background behind each item (same encoding), when the probe provides them. */
+  lumaMin?: Float32Array | null;
+  lumaMax?: Float32Array | null;
   lumaLive?: boolean;
 }
 
 export interface ChromeOptions {
   /** Sound toggle (the WebGL page only; the CSS fallback has no audio). */
   mute?: { muted: boolean; onToggle: () => void } | null;
+  /** Remember a dismissed hint across visits (off in capture runs, which must not depend on storage). */
+  persistHint?: boolean;
+}
+
+const HINT_KEY = 'eclipse-hint-seen';
+
+function hintSeen(): boolean {
+  try {
+    return localStorage.getItem(HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function rememberHint(): void {
+  try {
+    localStorage.setItem(HINT_KEY, '1');
+  } catch {
+    /* storage unavailable */
+  }
 }
 
 /**
  * Tweakables. Text flips colour over [flipLo, flipHi] of the local light-front value: the satin mixes its two looks
  * in linear light, so the background crosses perceptual mid-grey early (≈0.2) — flipping there keeps contrast up.
+ * With measured backgrounds the ink follows worst-case contrast instead: inkBias shifts the crossover (log contrast
+ * ratio, > 0 favours light ink), inkWidth is the soft crossover width.
  */
-export const CHROME_TUNING = { flipLo: 0.06, flipHi: 0.4, frontTint: 1, lumLo: 0.36, lumHi: 0.46 };
+export const CHROME_TUNING = { flipLo: 0.06, flipHi: 0.4, frontTint: 1, inkBias: 0, inkWidth: 0.3 };
+
+/** Relative luminance of the two inks (CSS --ec-ink-light #1c1915 on light, --ec-ink-dark #efe6d8 on dark). */
+const Y_DARK_INK = 0.0099;
+const Y_LIGHT_INK = 0.799;
 
 interface Item {
   el: HTMLElement;
@@ -50,9 +79,9 @@ interface Item {
   f: number;
 }
 
-/** Bar heights of the sound glyph (viewBox units, centred on y = 12). */
-const BAR_H = [5, 11, 7.5, 3.5];
-const BAR_X = [6, 10, 14, 18];
+/** Bar heights of the sound glyph (viewBox units, centred on y = 12): a still waveform that collapses to dots muted. */
+const BAR_H = [4.5, 10, 7, 3.5];
+const BAR_X = [7.5, 10.5, 13.5, 16.5];
 let uid = 0;
 
 function markSVG(id: string): string {
@@ -76,7 +105,7 @@ function markSVG(id: string): string {
 
 function soundSVG(): string {
   const bars = BAR_X.map((x, i) => `<line x1="${x}" x2="${x}" y1="${12 - BAR_H[i] / 2}" y2="${12 + BAR_H[i] / 2}"/>`).join('');
-  return `<svg class="ec-sound__glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none">${bars}</g></svg>`;
+  return `<svg class="ec-sound__glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g stroke="currentColor" stroke-width="1.45" stroke-linecap="round" fill="none">${bars}</g></svg>`;
 }
 
 /**
@@ -103,6 +132,7 @@ export class Chrome {
   private hintDismissAt = -1;
   private hintAlpha = -1;
   private hintGone = false;
+  private readonly persistHint: boolean;
   private readonly onMuteClick: (() => void) | null = null;
 
   constructor(container: HTMLElement, opts: ChromeOptions = {}) {
@@ -116,7 +146,7 @@ export class Chrome {
 </header>
 <footer class="ec-bottom">
   <p class="ec-hint ec-item"><span class="ec-hint__inner"><span class="ec-hint__fine">Click, drag, or press <kbd>D</kbd></span><span class="ec-hint__coarse">Tap or drag to switch</span></span></p>
-  <p class="ec-status ec-item" aria-hidden="true"><span class="ec-status__word ec-status__word--dark">Dark</span><span class="ec-status__word ec-status__word--light">Light</span></p>
+  <p class="ec-status ec-item" aria-hidden="true"><span class="ec-status__words"><span class="ec-status__word ec-status__word--dark">Dark</span><span class="ec-status__word ec-status__word--light">Light</span></span></p>
 </footer>`;
     container.appendChild(root);
     this.root = root;
@@ -134,6 +164,12 @@ export class Chrome {
     this.rays = q<SVGGElement>('.ec-mark__rays');
     for (const el of root.querySelectorAll<HTMLElement>('.ec-item')) {
       this.items.push({ el, u: 0.5, v: 0.5, u0: 0.5, v0: 0.5, u1: 0.5, v1: 0.5, hCss: 12, s: -1, f: -1 });
+    }
+    this.persistHint = !!opts.persistHint;
+    if (this.persistHint && hintSeen()) {
+      // A returning visitor already knows how it works: no hint at all.
+      this.hintGone = true;
+      this.hint.hidden = true;
     }
     this.muteButton = root.querySelector<HTMLButtonElement>('.ec-sound');
     this.bars = this.muteButton ? [...this.muteButton.querySelectorAll<SVGLineElement>('line')] : [];
@@ -193,7 +229,9 @@ export class Chrome {
 
   /** Fade the interaction hint out (first interaction). Driven by scene time so captures stay deterministic. */
   dismissHint(time: number): void {
-    if (this.hintDismissAt < 0) this.hintDismissAt = time;
+    if (this.hintDismissAt >= 0 || this.hintGone) return;
+    this.hintDismissAt = time;
+    if (this.persistHint) rememberHint();
   }
 
   update(fr: ChromeFrame): void {
@@ -211,17 +249,31 @@ export class Chrome {
    */
   updateColors(fr: ChromeFrame): void {
     const T = CHROME_TUNING;
-    const L = fr.lumaLive ? fr.luma : null;
+    const live = !!fr.lumaLive;
+    const Lmean = live ? fr.luma : null;
+    const Lmin = live ? fr.lumaMin : null;
+    const Lmax = live ? fr.lumaMax : null;
     for (let i = 0; i < this.items.length; i++) {
       const it = this.items[i];
       revealAt(it.u, it.v, fr.knobU, fr.knobV, fr.aspect, fr.wave, fr.energy, this.sample);
       const t = this.sample.t;
       let sv = smoothstep(T.flipLo, T.flipHi, t);
-      const li = L && i < L.length ? L[i] : -1;
-      if (li >= 0) {
-        const lum = smoothstep(T.lumLo, T.lumHi, li);
+      const mean = Lmean && i < Lmean.length ? Lmean[i] : -1;
+      const lo = Lmin && i < Lmin.length ? Lmin[i] : -1;
+      const hi = Lmax && i < Lmax.length ? Lmax[i] : -1;
+      if (mean >= 0 && lo >= 0 && hi >= 0) {
+        // Contrast of each ink over what is really behind the element (v² ≈ display luminance), each weighed toward
+        // its own failure case: light ink against the mean pulled halfway to the brightest patch, dark ink against the
+        // mean pulled halfway to the darkest one. The light-front math still bounds it, so nothing flips before the
+        // front can have arrived, and fully lit elements settle on the day ink.
+        const vb = 0.5 * (mean + hi);
+        const vd = 0.5 * (mean + lo);
+        const cLight = (Y_LIGHT_INK + 0.05) / (vb * vb + 0.05);
+        const cDark = (vd * vd + 0.05) / (Y_DARK_INK + 0.05);
+        const x = Math.log(cDark / cLight) - T.inkBias;
+        const lum = smoothstep(-T.inkWidth, T.inkWidth, x);
         const cap = smoothstep(0, 0.2, this.sample.lead);
-        const floor = smoothstep(0.8, 1, t);
+        const floor = smoothstep(0.975, 1, t);
         sv = Math.max(Math.min(lum, cap), floor);
       }
       const s = Math.round(sv * 500) / 500;

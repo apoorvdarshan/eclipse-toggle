@@ -4,10 +4,12 @@ import { PALETTE } from '../../core/palette';
 import { FLOOR_FRAG, RIM_FRAG, TRACK_VERT } from './shaders';
 
 /**
- * Track — the frosted glass pill the knob slides in.
+ * Track — the thin glass pill the knob slides in.
  * Two toggle-local quads under ctx.roots.backdrop:
- *   renderOrder 10  floor: frosted refraction of the silk (smoky dark / milky light), per-pixel themed by the light front
- *   renderOrder 30  rim: crisp specular edge line + inner bevel + light-theme definition line, inactive icons, focus ring
+ *   renderOrder 10  floor: the cloth seen through the slab (smoked crystal dark / clear crystal light), bent into the
+ *                   rounded bevel, parallaxing under the tilt, per-pixel themed by the light front
+ *   renderOrder 30  rim: luminous hairline + faint inner bevel + light-theme grey definition line, inactive icons,
+ *                   focus ring
  * (lightplay draws the knob shadow / caustics / spill at 20, between the two).
  */
 
@@ -49,18 +51,19 @@ const create: ModuleFactory = async (ctx: AppContext): Promise<Module> => {
     ...ctx.uniforms,
     ...own,
     uQuad: { value: new THREE.Vector2(dims.trackW + 2 * FLOOR_MARGIN, dims.trackH + 2 * FLOOR_MARGIN) },
-    uFrost: { value: 0.03 },
-    uRefract: { value: 0.045 },
-    uBevel: { value: 0.1 },
-    uDarkTransmit: { value: 0.78 },
-    uLightTransmit: { value: 1.0 },
-    uSmoke: { value: 0.006 },
-    uDarkDesat: { value: 0.12 },
-    uMilk: { value: 0.22 },
+    uFrost: { value: 0.055 },
+    uRefract: { value: 0.05 },
+    uBevel: { value: 0.11 },
+    uDarkTransmit: { value: 0.52 },
+    uLightTransmit: { value: 0.9 },
+    uSmoke: { value: 0.0025 },
+    uDarkDesat: { value: 0.15 },
+    uMilk: { value: 0.03 },
     uFloorAlpha: { value: 1 },
+    uDepth: { value: 0.06 },
     uSmokeColor: { value: col(PALETTE.dark.glass) },
     uMilkColor: { value: new THREE.Color('#f7f1e9') },
-    uShadeColor: { value: new THREE.Color('#b9ada1') },
+    uShadeColor: { value: new THREE.Color('#b4aca3') },
   };
 
   const rimU = {
@@ -73,7 +76,7 @@ const create: ModuleFactory = async (ctx: AppContext): Promise<Module> => {
     uRimDark: { value: new THREE.Color('#fff3e2') },
     uRimLight: { value: new THREE.Color('#ffffff') },
     uOutline: { value: new THREE.Color('#7d7268') },
-    uOutlineAlpha: { value: 0.62 },
+    uOutlineAlpha: { value: 0.42 },
     uInkDark: { value: col(PALETTE.dark.ink) },
     uInkLight: { value: col(PALETTE.light.ink) },
     uInkAlphaDark: { value: 0.8 },
@@ -81,9 +84,9 @@ const create: ModuleFactory = async (ctx: AppContext): Promise<Module> => {
     uIconVis: { value: new THREE.Vector2(1, 0) },
     uIconX: { value: ctx.layout.knobTravel },
     uIconScale: { value: 1.07 },
-    uStroke: { value: 0.0205 },
+    uStroke: { value: 0.0178 },
     uFocusDark: { value: col(PALETTE.dark.accent) },
-    uFocusLight: { value: new THREE.Color('#6a4e2a') },
+    uFocusLight: { value: new THREE.Color('#94703f') },
     uSpill: { value: col(PALETTE.corona) },
     uMotion: { value: 1 },
   };
@@ -142,6 +145,7 @@ const create: ModuleFactory = async (ctx: AppContext): Promise<Module> => {
   T(floorU.uDarkDesat, 'value', 'dark desaturate', 0, 1, 0.01);
   T(floorU.uMilk, 'value', 'milk', 0, 0.6, 0.005);
   T(floorU.uFloorAlpha, 'value', 'floor opacity', 0, 1, 0.01);
+  T(floorU.uDepth, 'value', 'slab depth (parallax)', 0, 0.3, 0.005);
   T(rimU.uRimGain, 'value', 'rim gain', 0, 6, 0.05);
   T(rimU.uLineWidth, 'value', 'rim line width', 0.002, 0.03, 0.0005);
   T(rimU.uBevelGlow, 'value', 'bevel glow', 0, 0.3, 0.005);

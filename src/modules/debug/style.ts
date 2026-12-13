@@ -27,12 +27,16 @@ export const CHANNEL_STYLE: readonly ChannelStyle[] = [
   { key: 'knob', label: 'knob', color: '#c9c3ba', dash: true, weight: 0.9 },
 ];
 
-/** Approximate light-front landmarks in `wave` units (from themeField: R = −0.02 + 1.41·wave, band 0.24), at 16:10. */
+/**
+ * Approximate light-front landmarks in `wave` units at 16:10 with the toggle centred (track = 42 % of the width), from
+ * the shared themeField(): R = −0.02 + 1.39·wave, theme = 1 − smoothstep(R − 0.32, R, dn), dn = distance from the knob
+ * over the distance to the farthest screen corner (the half-lit contour sits at dn = R − 0.16).
+ */
 export const FRONT_MARKS = {
-  /** Front band centre crosses the knob edge. */
-  leavesKnob: 0.214,
-  /** Front band centre passes the far end of the track. */
-  passesTrack: 0.427,
-  /** Whole screen lit (incl. noise). */
-  fullScreen: 0.954,
+  /** The half-lit contour crosses the knob's edge (≈0.85 toggle units from its centre). */
+  leavesKnob: 0.237,
+  /** …passes the far end of the track (knob ≈ ¾ of the way to the sun slot). */
+  passesTrack: 0.42,
+  /** Whole screen lit: the fully lit edge (R − 0.32) reaches the farthest corner. */
+  fullScreen: 0.964,
 } as const;

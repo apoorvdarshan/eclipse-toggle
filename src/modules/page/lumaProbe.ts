@@ -17,13 +17,17 @@ export interface ProbeRect {
 
 /**
  * Measures how bright the satin actually is behind each chrome element, straight from the bg target (linear HDR,
- * mipmapped): five mip-averaged taps across the element, mean blended toward the max (light text fails on the
- * brightest patch). Runs as a no-op post pass so it sees this frame's satin; reads back asynchronously (PBO + fence,
- * no pipeline stall) in live mode and synchronously in capture mode (deterministic stills).
- * Output: perceptual-ish background luminance per element, 0..1 (sqrt(L / (1 + L)) of linear luminance).
+ * mipmapped): five mip-averaged taps across the element → mean, min and max. Light ink fails on the bright patches,
+ * dark ink on the dark ones, so the chrome weighs each ink's contrast toward its own worst case.
+ * Runs as a no-op post pass so it sees this frame's satin; reads back asynchronously (PBO + fence, no pipeline stall)
+ * in live mode and synchronously in capture mode (deterministic stills).
+ * Output per element, each 0..1 as sqrt(L / (1 + L)) of linear luminance (so v² ≈ tone-mapped display luminance).
  */
 export class LumaProbe {
   readonly values = new Float32Array(PROBE_MAX).fill(-1);
+  /** Darkest / brightest tap behind each element (same encoding as values; −1 = none). */
+  readonly mins = new Float32Array(PROBE_MAX).fill(-1);
+  readonly maxs = new Float32Array(PROBE_MAX).fill(-1);
   /** False when readback failed (context loss, unsupported) — callers fall back to the light-front math. */
   ok = true;
   /** Number of completed reads (0 until the first sample landed). */
@@ -80,14 +84,16 @@ export class LumaProbe {
           float y = 0.5 * (r.y + r.w);
           float sum = 0.0;
           float mx = 0.0;
+          float mn = 1e9;
           for (int k = 0; k < 5; k++) {
             float x = mix(r.x, r.z, 0.1 + 0.2 * float(k));
             float l = lumAt(vec2(x, y), lod);
             sum += l;
             mx = max(mx, l);
+            mn = min(mn, l);
           }
-          float L = mix(sum / 5.0, mx, 0.5);
-          gl_FragColor = vec4(sqrt(L / (1.0 + L)), 0.0, 0.0, 1.0);
+          float L = sum / 5.0;
+          gl_FragColor = vec4(sqrt(L / (1.0 + L)), sqrt(mn / (1.0 + mn)), sqrt(mx / (1.0 + mx)), 1.0);
         }
       `,
       depthTest: false,
@@ -138,11 +144,17 @@ export class LumaProbe {
   /** Forget old readings (a new transition starts): callers use the math until a fresh sample lands. */
   invalidate(): void {
     this.values.fill(-1);
+    this.mins.fill(-1);
+    this.maxs.fill(-1);
     this.reads = 0;
   }
 
   private decode(): void {
-    for (let i = 0; i < PROBE_MAX; i++) this.values[i] = this.buffer[i * 4] / 255;
+    for (let i = 0; i < PROBE_MAX; i++) {
+      this.values[i] = this.buffer[i * 4] / 255;
+      this.mins[i] = this.buffer[i * 4 + 1] / 255;
+      this.maxs[i] = this.buffer[i * 4 + 2] / 255;
+    }
     this.reads++;
   }
 

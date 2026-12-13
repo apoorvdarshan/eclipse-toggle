@@ -67,24 +67,26 @@ vec3 frontTint() {
 `;
 
 /**
- * Floor (renderOrder 10): the frosted glass slab body. Samples the silk (tBackground, mipmapped) with a disc blur,
- * bent inward along the bevel (a convex edge compresses the view of the cloth), smoky in dark mode and milky in
- * light mode, per-pixel themed by the shared light front.
+ * Floor (renderOrder 10): the glass slab body — smoked crystal in the dark, clear crystal in the light, never a
+ * milky sticker. Samples the silk (tBackground, mipmapped) with a soft disc blur (hides the fine fibres, keeps the
+ * folds), lets the cloth beyond the edge bend into the rounded bevel, parallaxes the cloth under the tilt (the slab
+ * floats above it), adds a faint top-surface softbox reflection; per-pixel themed by the shared light front.
  */
 export const FLOOR_FRAG = /* glsl */ `
 ${GLSL_SHARED_UNIFORMS}
 ${GLSL_COMMON}
 ${TRACK_COMMON}
 
-uniform float uFrost;          // blur radius (toggle units)
+uniform float uFrost;          // blur radius (toggle units): hides the cloth's fine fibres, keeps its folds
 uniform float uRefract;        // bevel refraction displacement (toggle units)
 uniform float uBevel;          // bevel width (toggle units)
-uniform float uDarkTransmit;   // how much cloth light passes in dark mode
-uniform float uLightTransmit;  // ... in light mode
-uniform float uSmoke;          // smoky veil (dark)
+uniform float uDarkTransmit;   // how much cloth light passes in dark mode (smoked crystal)
+uniform float uLightTransmit;  // ... in light mode (clear crystal)
+uniform float uSmoke;          // smoky veil (dark): lifts pure blacks a touch, like real tinted glass
 uniform float uDarkDesat;      // dark-mode desaturation of the transmitted cloth
-uniform float uMilk;           // milky veil (light)
+uniform float uMilk;           // light-mode scatter (kept tiny: crystal, not milk)
 uniform float uFloorAlpha;
+uniform float uDepth;          // slab height above the cloth (parallax under tilt, toggle units)
 uniform vec3 uSmokeColor;
 uniform vec3 uMilkColor;
 uniform vec3 uShadeColor;      // inner shadow tint (light)
@@ -110,14 +112,20 @@ void main() {
   float th, fr;
   themeField(suv, th, fr);
 
-  // Bevel: slope 1 at the outer edge -> 0 at uBevel inside. Refraction pulls the cloth from further inside.
-  float e = saturate(s / uBevel);
-  float slope = (1.0 - e) * (1.0 - e);
-  vec2 uv = suv - gs * (uRefract * slope * uPxPerUnit) / uResolution;
+  // View direction in toggle space: the cloth lies uDepth below the slab, so it parallaxes under the tilt.
+  vec3 Vw = normalize(-vViewPos);
+  vec3 V = vec3(dot(Vw, vBx), dot(Vw, vBy), dot(Vw, vBz));
+  vec2 par = -V.xy / max(V.z, 0.4) * uDepth;
+  vec2 parS = toScreenDir(par) * length(par);
 
-  // Frosted transmission: Vogel-disc blur on the mip chain (smooth, no noise, 12 cached taps).
+  // Rounded bevel: the cloth beyond the edge bends into the rim (compressed toward the silhouette).
+  float e = saturate(s / uBevel);
+  float bend = (1.0 - e) * (1.0 - e) * (1.0 - e);
+  vec2 uv = suv + (gs * (uRefract * bend) + parS) * uPxPerUnit / uResolution;
+
+  // Smoked / clear transmission: Vogel-disc blur on the mip chain (smooth, 12 cached taps), softer near the rim.
   float bgScale = uBgResolution.x / uResolution.x;
-  float rPx = uFrost * uPxPerUnit * bgScale;
+  float rPx = uFrost * (1.0 + 0.8 * bend) * uPxPerUnit * bgScale;
   float lod = log2(max(rPx * 0.42, 1.0));
   vec2 rUV = vec2(rPx) / uBgResolution;
   vec3 frost = vec3(0.0);
@@ -125,29 +133,29 @@ void main() {
   frost *= 1.0 / 12.0;
   float lum = luma(frost);
 
-  // Dark: smoky crystal - the cloth glows through, dimmed, with a faint grey veil that lifts pure blacks.
-  vec3 darkC = mix(frost, vec3(lum), uDarkDesat) * uDarkTransmit + uSmokeColor * uSmoke;
-
-  // Light: milky - slightly desaturated and softly lifted by scattered light (relative to the light actually arriving
-  // here, so the glass never glows ahead of the cloth while the front is still passing), soft inner shadow at the bottom.
-  vec3 lightC = mix(frost, vec3(lum), 0.1) * uLightTransmit + uMilkColor * (uMilk * lum);
-  float bottom = saturate(-gs.y * 1.2 + 0.1);
-  float innerShade = exp(-s / 0.035) * (0.2 + 0.8 * bottom);
-  lightC = mix(lightC, lightC * uShadeColor, 0.45 * innerShade);
+  // Dark: smoked crystal — the cloth's folds glow through, dimmed and a touch desaturated, a faint veil.
+  vec3 darkC = mix(frost, vec3(lum), uDarkDesat) * uDarkTransmit * vec3(1.0, 0.985, 0.96) + uSmokeColor * uSmoke;
+  // Light: clear crystal — nearly all the light passes, a whisper of scatter, a soft inner shadow at the bottom
+  // (the slab's thickness seen against the light). Never milky.
+  vec3 lightC = mix(frost, vec3(lum), 0.06) * uLightTransmit + uMilkColor * (uMilk * lum);
+  float bottom = saturate(-gs.y * 1.1 + 0.15);
+  float innerShade = exp(-s / 0.05) * (0.25 + 0.75 * bottom);
+  lightC = mix(lightC, lightC * uShadeColor, 0.32 * innerShade);
 
   vec3 col = mix(darkC, lightC, th);
 
-  // Flat top surface: faint reflection of the key softbox (moves with tilt), stronger on the pale theme.
-  vec3 V = normalize(-vViewPos);
-  vec3 R = reflect(-V, normalize(vBz));
-  float box = smoothstep(0.35, 0.95, dot(R, normalize(uKeyDir + vec3(0.0, 0.0, 0.6))));
-  col += uKeyColor * box * mix(0.004, 0.012, th);
+  // Flat top surface: a broad soft reflection of the key softbox, brighter toward the upper-left (moves with tilt).
+  vec3 R = reflect(-V, vec3(0.0, 0.0, 1.0));
+  vec3 Kl = normalize(vec3(dot(uKeyDir, vBx), dot(uKeyDir, vBy), dot(uKeyDir, vBz)));
+  float box = smoothstep(0.55, 0.98, dot(R, normalize(Kl + vec3(0.0, 0.0, 0.9))));
+  float sweep = exp(-pow((dot(p / (uTrackSize * 0.5), normalize(vec2(0.55, 0.835))) - 0.35 - R.y * 1.5) / 0.55, 2.0));
+  col += uKeyColor * (box * mix(0.003, 0.012, th) + sweep * mix(0.0035, 0.018, th));
 
-  // The passing light front scatters inside the frosted glass.
-  col += frontTint() * fr * mix(0.035, 0.06, th) * (0.6 + 0.4 * slope);
+  // The passing light front scatters inside the glass.
+  col += frontTint() * fr * mix(0.03, 0.05, th) * (0.6 + 0.4 * bend);
 
   // Faint inner glow while pressed.
-  col += uFrontWarm * uPress * mix(0.06, 0.1, th) * exp(-s / 0.09) * (0.35 + 0.65 * lum / (lum + 0.15));
+  col += uFrontWarm * uPress * mix(0.05, 0.08, th) * exp(-s / 0.09) * (0.35 + 0.65 * lum / (lum + 0.15));
 
   float a = cov * uFloorAlpha;
   gl_FragColor = vec4(col * a, a);
@@ -260,27 +268,29 @@ void main() {
     float lobeKey = pow(saturate(kd), 2.0);
     float lobeKick = pow(saturate(-kd), 3.0);
     float lobeHor = gs.y * gs.y;
-    float wl = max(uLineWidth * mix(1.0, 1.5, th), 1.25 * px);
+    float wl = max(uLineWidth * mix(1.0, 1.15, th), 1.25 * px);
     float band = cov - clamp(0.5 - (d + wl) / px, 0.0, 1.0);   // box-filtered line d in [-wl, 0]
     float past = clamp((s - wl) / px + 0.5, 0.0, 1.0);          // inside the line
     float tail = exp(-max(s - wl, 0.0) / (wl * 1.4)) * past;     // soft inward falloff of the line
 
-    // Light theme: soft darker band just inside the white rim (the bevel's shadow side) + whisper of an outline
-    // outside it. Profile k*e^(1-k): ramps in from the line, peaks bandW inside it, relaxes into the milky interior.
-    float bandW = mix(0.011, gs.y > 0.0 ? 0.0065 : 0.017, abs(gs.y)); // tight under the top edge, soft along the bottom
-    float kb = max(s - wl, 0.0) / bandW;
-    float darkBand = past * kb * exp(1.0 - kb) * mix(0.85, 1.0, saturate(-gs.y));
-    overC(acc, uOutline, darkBand * uOutlineAlpha * th);
-    float outer = clamp(0.5 + d / px, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.014, d));
-    overC(acc, uOutline, outer * uOutlineAlpha * 0.45 * th);
+    // Light theme: a crisp grey definition line right inside the white line (the slab's edge seen through its own
+    // bevel), a soft k·e^(1−k) relaxation into the interior, and a whisper of an outline outside it.
+    float gw = max(0.0045, 1.1 * px);
+    float gIn = clamp((s - wl) / px + 0.5, 0.0, 1.0) - clamp((s - wl - gw) / px + 0.5, 0.0, 1.0);
+    float kb = max(s - wl - gw, 0.0) / mix(0.012, 0.02, saturate(-gs.y));
+    float darkBand = gIn + past * kb * exp(1.0 - kb) * 0.35 * mix(0.6, 1.0, saturate(-gs.y));
+    overC(acc, uOutline, saturate(darkBand) * uOutlineAlpha * th);
+    float outer = clamp(0.5 + d / px, 0.0, 1.0) * (1.0 - smoothstep(0.0, 0.012, d));
+    overC(acc, uOutline, outer * uOutlineAlpha * 0.3 * th);
 
     vec3 rimCol = mix(uRimDark, uRimLight, th);
     // Hover: the whole rim lifts a little and glints where the pointer is closest (reads as a live reflection).
     vec2 ptrPx = (uPointer * 0.5 + 0.5) * uResolution;
     float ptrD = length(gl_FragCoord.xy - ptrPx) / uPxPerUnit;
     float glint = uHover * exp(-ptrD * ptrD * 3.2);
-    float I = uRimGain * mix(1.0, 3.2, th) * (0.55 + 1.3 * lobeKey + 0.6 * lobeKick + 0.7 * lobeHor)
-            * (1.0 + 0.3 * uHover + 0.9 * glint);
+    float Id = uRimGain * (0.45 + 1.25 * lobeKey + 0.55 * lobeKick + 0.5 * lobeHor);
+    float Il = 1.05 + 0.75 * lobeKey + 0.3 * lobeKick + 0.3 * lobeHor;
+    float I = mix(Id, Il, th) * (1.0 + 0.3 * uHover + 0.9 * glint);
     vec3 hl = rimCol * I * (band + 0.06 * (1.0 - th) * tail);
 
     // Inner bevel: soft internal reflection just inside the line (dark theme); on the pale theme a faint lit band
@@ -297,7 +307,7 @@ void main() {
     vec2 toK = uKnobCenter - p;
     float dist = length(toK);
     float facing = saturate(dot(-g, toK / max(dist, 1e-4)));
-    float spill = (uGlow * 0.8 + uFlare * 2.0) * exp(-dist * 1.4) * (0.3 + 0.7 * facing);
+    float spill = (uGlow * 0.7 + uFlare * 1.4) * exp(-dist * 1.4) * (0.3 + 0.7 * facing);
     hl += uSpill * spill * (band * 1.6 + bev * 0.1);
 
     // Faint inner glow while pressed.
@@ -306,16 +316,20 @@ void main() {
     acc.rgb += hl;
   }
 
-  // ---- keyboard focus ring: 0.06 outside the pill, ~2 CSS px, slow luminous sweep ----
+  // ---- keyboard focus ring: a fine champagne line 0.06 outside the pill (~1.5 CSS px) that eases out from the
+  // rim, with a slow travelling glint (frozen under reduced motion) and, in the dark, the faintest halo ----
   if (nearFocus) {
     float fe = smoothstep(0.0, 1.0, uFocus);
     float off = mix(0.03, 0.06, fe);
-    float wf = 2.0 * uDpr / uPxPerUnit;
+    float wf = max(1.5 * uDpr / uPxPerUnit, 1.2 * px);
     float dr = abs(d - off) - 0.5 * wf;
     float ring = clamp(0.5 - dr / px, 0.0, 1.0) * fe;
     float ang = atan(p.y, p.x * (uTrackSize.y / uTrackSize.x));
-    float sweep = 0.78 + 0.22 * cos(ang - uTime * 1.3 * uMotion);
-    overC(acc, mix(uFocusDark, uFocusLight, th) * sweep, ring);
+    float sweep = 0.72 + 0.5 * pow(0.5 + 0.5 * cos(ang - 2.2 - uTime * 0.9 * uMotion), 6.0);
+    vec3 fc = mix(uFocusDark * 1.1, uFocusLight, th);
+    overC(acc, fc * sweep, ring * mix(0.95, 0.85, th));
+    float halo = exp(-pow((d - off) / (2.5 * wf), 2.0)) * (1.0 - ring) * fe * (1.0 - th);
+    acc.rgb += fc * halo * 0.12 * sweep;
   }
 
   gl_FragColor = acc;

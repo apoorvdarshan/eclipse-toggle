@@ -76,7 +76,7 @@ void main() {
   // While the knob itself is the light source (the bead, the emerging incandescent sun) the light pouring out of
   // the toggle onto the cloth can't be shadowed by it: the drop shadow relaxes.
   float emit = saturate(uFlare + uGlow * smoothstep(0.49, 0.62, uEclipse));
-  occ = clamp(occ * (1.0 - 0.6 * emit), 0.0, 0.9);
+  occ = clamp(occ * (1.0 - 0.3 * emit), 0.0, 0.9);
   vec3 tint = mix(uTintDark, uTintLight, theme);
   gl_FragColor = vec4(mix(vec3(1.0), tint, occ), 1.0);
 }
@@ -221,7 +221,7 @@ void main() {
   float boost = mix(uCausB.x, uCausB.y, theme) * focus * causDim + uCausB.z * core;
   add += (uMoonCol * moon * moonFall + uSunCol * sun * fall) * (1.0 - 0.75 * theme) + uFlashCol * (uSpillA.z * uFlare) * flashFall * (1.0 - 0.85 * hushLens);
   // The advancing light front grazes the floor as it passes (cool early in the story, warm late — like the silk).
-  add += mix(uMoonCol, uSunCol, uTheme) * front * 0.04 * fall;
+  add += mix(uMoonCol, uSunCol, uTheme) * front * 0.015 * fall;
 
   float mul = (1.0 - clamp(occ + uKnobB.z * gap, 0.0, 0.9)) * (1.0 + boost) * hush;
   gl_FragColor = vec4(add * floorMask, mix(1.0, mul, floorMask));

@@ -3,12 +3,25 @@
 Phase `input`, `providesState: true` (replaces the core fallback driver). Owns `ctx.state` and implements `ctx.api`.
 
 ## Timeline
-- `p` follows `target` on an **exact critically damped spring** (`TIMING.omega`; `TIMING.reducedOmega` under
-  reduced motion), integrated together with the knob in 1/600 s sub-steps → frame-rate independent, deterministic
-  for a given `dt` sequence, velocity-continuous on reversals. `p` is snapped and **`settle`** is emitted inside
-  |Δp| < 1e-3 (every channel is saturated there): ≈2.9 s after a click from rest.
-- `knob` follows `knobPose(p)` on an under-damped spring (`TIMING.knobOmega/knobZeta`); reduced motion: exactly
-  `knobPose(p)` (no lag, no overshoot). `knobVel` is written every frame.
+- `p` follows `target` on the **story-paced timeline** from `src/core/choreo.ts` (`timelineSubstep`): a velocity
+  servo (`TIMING.accel`, thrust-limited to `TIMING.maxAccel`) chases the choreographed pace `paceAt(p)` — a brisk
+  glide (crescent → ring), a **held breath across the full ring** (`CURVES.holdFrom … holdTo` at `TIMING.paceHold`,
+  ≈0.5 s from the ring closing to the diamond), then the light half (sunrise / dusk) — and hands over to a critically
+  damped landing spring (`TIMING.landOmega`) as soon as p closes in on the target as fast as that spring would, so p
+  eases onto the target without overshoot. The pace field is direction independent, so both directions spend the same
+  time in every phase. Integrated with the knob in 1/600 s sub-steps → frame-rate independent, deterministic for a given
+  `dt` sequence, velocity-continuous on reversals and drag releases. Reduced motion: a plain critically damped spring
+  (`TIMING.reducedOmega`, no hold). `p` is snapped and **`settle`** is emitted inside |Δp| < 1e-3: ≈1.75 s after a
+  click from rest (the knob docks ≈1.4 s).
+- **Rush**: reversing a transition in flight before it has passed the held window (`rushOnToggle`) lifts the held pace
+  toward the light pace (decaying at `RUSH_DECAY`), so changing your mind mid-totality turns back at once instead of
+  replaying the held breath. A toggle from rest (or after the hold) always plays the full story.
+- `knob` follows `knobTarget(p, pVel)` = knobPose(p + `TIMING.knobLead`·pVel) on an under-damped spring
+  (`TIMING.knobOmega/knobZeta`): the lead cancels the spring's lag (the knob leaves within ~3 frames of the click) while
+  keeping a small liquid overshoot when it docks. Reduced motion: exactly `knobPose(p)` (no lag, no overshoot).
+  `knobVel` is written every frame.
+- `scripts/curves.mjs` plots the curves, the pace field, both directions vs time, interruptions, and the frame map of
+  `shot.mjs --video`.
 - At rest a tiny **magnetic lean** (≤0.016 knob units hovering, ≤0.036 pressed; inward only at full strength) pulls
   the knob toward the pointer over the pill — an affordance that it can be dragged. Off in reduced motion,
   mid-transition and in captures.

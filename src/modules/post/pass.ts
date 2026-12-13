@@ -3,6 +3,7 @@ import { Pass } from 'three/addons/postprocessing/Pass.js';
 import type { AppContext, FrameInfo, Quality } from '../../core/types';
 import { FULLSCREEN_VERT, fullscreenGeometry } from '../../core/util/fullscreen';
 import { PALETTE } from '../../core/palette';
+import { celestialShared } from '../celestial/shared';
 import {
   DOWN_FRAG,
   FINAL_FRAG,
@@ -14,13 +15,18 @@ import {
   UP_FRAG,
 } from './shaders';
 
-/** Every tweakable of the lens. Pairs are (dark, light) and are mixed per pixel by the shared light front. */
+/**
+ * Every tweakable of the lens. Pairs are (dark, light). The bloom threshold/strength pairs are mixed per pixel by the
+ * shared light front (so pale satin never hazes where it is already day); the tone curve, grade and vignette are
+ * mixed by the global theme channel, so they can never seam along the front.
+ */
 export interface PostSettings {
   bloom: boolean;
   /** Fraction of the above-threshold energy scattered into the halo. */
   bloomDark: number;
   bloomLight: number;
-  /** Extra bloom while the diamond ring flares (the bead's glare): strength × (1 + bloomFlare × uFlare). */
+  /** Extra bloom while the diamond ring flares: strength × (1 + bloomFlare × uFlare). 0: the bead's own HDR is enough
+   *  (a global pulse hazes every highlight on screen). */
   bloomFlare: number;
   /** Linear HDR threshold (max channel). Light areas use a higher one so pale satin never hazes. */
   thresholdDark: number;
@@ -42,8 +48,21 @@ export interface PostSettings {
   streakLength: number;
   /** Streak source compression knee (linear HDR above the threshold). */
   streakComp: number;
-  /** God-ray burst gain. */
+  /** Diamond-ring burst: glare of the bead (the lens' point-spread: a tight core glow, a short soft halo with fine
+   *  angular shafts), centred exactly on the bead, briefer than the flare. Analytic, no texture taps. */
+  glare: number;
+  /** Core glow / halo radii (px at 1440 px buffer height) and shaft contrast (0 … 1). */
+  glareCorePx: number;
+  glareHaloPx: number;
+  glareShafts: number;
+  /** Envelope exponent on the flare channel (higher = briefer). */
+  glarePow: number;
+  /** Screen-space god rays from the bead (texture-sampled; 0 = off, the analytic glare carries the burst). */
   rays: number;
+  /** Burst envelope exponent on the flare channel (higher = briefer). */
+  raysPow: number;
+  /** Burst fade-in radius around the bead (px at 1440 px buffer height): the bead's own core is not doubled. */
+  raysInnerPx: number;
   /** Faint corona radiance during totality (× uGlow). 0 = rays only at the diamond ring. */
   raysGlow: number;
   raysDensity: number;
@@ -52,7 +71,7 @@ export interface PostSettings {
   raysThreshold: number;
   /** Ray sample compression knee (linear HDR): stops one blinding bead from dominating. */
   raysComp: number;
-  /** Streak / ray source radius around the celestial body, in knob half-heights (keeps the glass glints out). */
+  /** Streak source radius around the knob centre / burst source radius around the bead, in knob half-heights. */
   streakMask: number;
   raysMask: number;
   /** Lateral chromatic aberration at the corners (px at 1440 px buffer height). */
@@ -64,7 +83,8 @@ export interface PostSettings {
   exposureLight: number;
   /** 0 = AgX (matches the core OutputPass), 1 = Khronos PBR Neutral. */
   toneMapper: number;
-  /** With AgX: how much of Khronos Neutral to blend in where the world is lit (per pixel, follows the light front). */
+  /** With AgX: how much of Khronos Neutral the day blends in (global theme × highlight weight; the shadows stay on
+   *  the AgX toe in both themes, so the night never re-grades while the day spreads). */
   lightNeutral: number;
   contrastDark: number;
   contrastLight: number;
@@ -96,48 +116,55 @@ export interface PostSettings {
 export const DEFAULT_SETTINGS: PostSettings = {
   bloom: true,
   bloomDark: 0.42,
-  bloomLight: 0.22,
-  bloomFlare: 0.6,
-  thresholdDark: 1.0,
-  thresholdLight: 2.6,
+  bloomLight: 0.15,
+  bloomFlare: 0.0,
+  thresholdDark: 1.5,
+  thresholdLight: 3.6,
   kneeRatio: 0.5,
   scatter: 0.62,
   radius: 1.0,
   conserve: 1.0,
   karisRef: 4.0,
   clampMax: 32,
-  streak: 3.0,
+  streak: 2.6,
   streakThreshold: 9.0,
-  streakLength: 0.16,
+  streakLength: 0.042,
   streakComp: 6,
-  rays: 2.4,
+  glare: 0.85,
+  glareCorePx: 4.5,
+  glareHaloPx: 17,
+  glareShafts: 0.38,
+  glarePow: 3.0,
+  rays: 0.0,
+  raysPow: 2.5,
+  raysInnerPx: 6,
   raysGlow: 0.0,
-  raysDensity: 0.82,
-  raysDecay: 0.962,
-  raysComp: 0.6,
-  raysThreshold: 0.0,
+  raysDensity: 0.72,
+  raysDecay: 0.95,
+  raysComp: 1.2,
+  raysThreshold: 1.5,
   streakMask: 0.45,
-  raysMask: 0.5,
-  ca: 0.7,
-  caFlare: 0.8,
+  raysMask: 0.16,
+  ca: 0.6,
+  caFlare: 0.3,
   vignetteDark: 0.45,
   vignetteLight: 0.1,
   exposureDark: 1.0,
   exposureLight: 1.0,
   toneMapper: 0,
   lightNeutral: 1,
-  contrastDark: 1.08,
-  contrastLight: 1.0,
+  contrastDark: 1.1,
+  contrastLight: 1.04,
   liftDark: 0.0,
   liftLight: 0.12,
   tintDark: 0.5,
-  tintLight: 0.4,
+  tintLight: 0.3,
   warmthDark: 0.7,
-  warmthLight: 0.55,
+  warmthLight: 0.25,
   roseDark: 1.0,
-  roseLight: 0.3,
+  roseLight: 0.15,
   satDark: 0.95,
-  satLight: 1.0,
+  satLight: 0.94,
   blackDark: 0.008,
   grain: 0.012,
   dither: 1.0,
@@ -225,6 +252,8 @@ export class EclipsePostPass extends Pass {
   private readonly uKneeRatio = { value: 0.5 };
 
   private readonly knobUV = new THREE.Vector2(0.5, 0.5);
+  /** Where the diamond bead is on screen (from celestial; the knob centre when celestial is absent). */
+  private readonly burstUV = new THREE.Vector2(0.5, 0.5);
   private streakMaskPx = 0;
   private raysReachPx = 0;
   private readonly rectA = new THREE.Vector4();
@@ -235,6 +264,7 @@ export class EclipsePostPass extends Pass {
   private burstActive = false;
   private streakEnv = 0;
   private raysEnv = 0;
+  private glareEnv = 0;
   private readonly streakTint = new THREE.Color().copy(PALETTE.corona).lerp(new THREE.Color(1, 1, 1), 0.5);
   private readonly raysTint = new THREE.Color().copy(PALETTE.corona).lerp(new THREE.Color(1, 1, 1), 0.55);
 
@@ -292,6 +322,7 @@ export class EclipsePostPass extends Pass {
       uInner: { value: 0 },
       uOuter: { value: 1 },
       uThresh: { value: 0.5 },
+      uBurstUV: { value: this.burstUV },
     });
     this.mFinal = makeMaterial('final', FINAL_FRAG, {
       ...shared,
@@ -306,9 +337,13 @@ export class EclipsePostPass extends Pass {
       uKneeRatio: this.uKneeRatio,
       uConserve: { value: 1 },
       uBurstOn: { value: 0 },
+      uRaysOn: { value: 0 },
       uStreakColor: { value: new THREE.Vector3() },
       uRaysColor: { value: new THREE.Vector3() },
       uRaysReach: { value: 1e6 },
+      uBurstUV: { value: this.burstUV },
+      uGlareColor: { value: new THREE.Vector3() },
+      uGlareShape: { value: new THREE.Vector3(5, 26, 0.5) },
       uCAPx: { value: 0 },
       uVignette: { value: new THREE.Vector2() },
       uExposure: { value: new THREE.Vector2(1, 1) },
@@ -402,11 +437,16 @@ export class EclipsePostPass extends Pass {
 
     // Diamond-ring burst envelopes.
     this.streakEnv = s.streak > 0 ? ch.flare : 0;
-    this.raysEnv = s.rays > 0 ? Math.min(1, ch.flare + s.raysGlow * ch.glow) : 0;
-    this.burstActive = this.bloomActive && Math.max(this.streakEnv, this.raysEnv) > 0.01;
+    // The burst is briefer than the flare itself (a pop of light at the peak, not a lingering glow).
+    this.raysEnv = s.rays > 0 ? Math.min(1, Math.pow(ch.flare, Math.max(0.5, s.raysPow)) + s.raysGlow * ch.glow) : 0;
+    this.glareEnv = s.glare > 0 ? Math.pow(ch.flare, Math.max(0.5, s.glarePow)) : 0;
+    this.burstActive = this.bloomActive && Math.max(this.streakEnv, this.raysEnv, this.glareEnv) > 0.01;
 
     const knobHalfPx = 0.5 * L.knobSize.y * L.pxPerUnit;
     this.knobUV.copy(L.knobUV);
+    const cs = celestialShared;
+    if (cs.frame >= 0 && f.frame - cs.frame <= 1) this.burstUV.copy(cs.beadUV);
+    else this.burstUV.copy(L.knobUV);
 
     const pu = this.mPre.uniforms;
     pu.uClampMax.value = s.clampMax;
@@ -424,8 +464,9 @@ export class EclipsePostPass extends Pass {
       const sb = this.mStreakBlur.uniforms;
       const sw = this.rtStreakB.width;
       const lenTex = Math.max(2, s.streakLength * sw);
-      sb.uL2.value = lenTex / 3.2;
-      sb.uL1.value = lenTex / 12;
+      // Bright short core, faint tail: a thin anamorphic line through the bead, not a scratch across the lens.
+      sb.uL2.value = lenTex / 3.5;
+      sb.uL1.value = lenTex / 10;
       sb.uStep.value = (lenTex * 1.05) / 24;
       const ru = this.mRays.uniforms;
       const fl = ch.flare;
@@ -434,8 +475,9 @@ export class EclipsePostPass extends Pass {
       ru.uMaskR.value = Math.max(6, s.raysMask * knobHalfPx);
       ru.uComp.value = s.raysComp;
       ru.uThresh.value = s.raysThreshold;
-      ru.uInner.value = 0.42 * knobHalfPx;
-      ru.uOuter.value = 1.5 * knobHalfPx;
+      const resScale0 = f.size.pixelHeight / 1440;
+      ru.uInner.value = s.raysInnerPx * resScale0;
+      ru.uOuter.value = s.raysInnerPx * resScale0 + 0.3 * knobHalfPx;
       const srcR = Math.max(6, s.raysMask * knobHalfPx);
       this.raysReachPx = Math.max(2 * srcR, (srcR / Math.max(0.05, 1 - ru.uDensity.value)) * 1.15);
       fu.uRaysReach.value = this.raysReachPx;
@@ -453,6 +495,9 @@ export class EclipsePostPass extends Pass {
     const rg = s.rays * this.raysEnv * calm;
     fu.uRaysColor.value.set(this.raysTint.r * rg, this.raysTint.g * rg, this.raysTint.b * rg);
     const resScale = f.size.pixelHeight / 1440;
+    const gg = s.glare * this.glareEnv * calm;
+    fu.uGlareColor.value.set(this.streakTint.r * gg, this.streakTint.g * gg, this.streakTint.b * gg);
+    fu.uGlareShape.value.set(Math.max(0.5, s.glareCorePx * resScale), Math.max(1, s.glareHaloPx * resScale), s.glareShafts);
     fu.uCAPx.value = this.ctx.quality.tier === 'low' ? 0 : (s.ca + s.caFlare * ch.flare * (calm - 0.5) * 2) * resScale;
     fu.uVignette.value.set(s.vignetteDark, s.vignetteLight);
     // Honour the shared exposure hooks (core Lighting.exposure and renderer.toneMappingExposure, both 1 by default).
@@ -493,12 +538,12 @@ export class EclipsePostPass extends Pass {
     if (target) target.scissorTest = false;
   }
 
-  /** Pixel rect of a target around the knob: ±rx/±ry main-buffer px (full width when fullWidth). */
-  private knobRect(rt: THREE.WebGLRenderTarget, rxPx: number, ryPx: number, fullWidth: boolean, out: THREE.Vector4): THREE.Vector4 {
+  /** Pixel rect of a target around the knob (or `centre`): ±rx/±ry main-buffer px (full width when fullWidth). */
+  private knobRect(rt: THREE.WebGLRenderTarget, rxPx: number, ryPx: number, fullWidth: boolean, out: THREE.Vector4, centre: THREE.Vector2 = this.knobUV): THREE.Vector4 {
     const sx = rt.width / this.width;
     const sy = rt.height / this.height;
-    const cx = this.knobUV.x * rt.width;
-    const cy = this.knobUV.y * rt.height;
+    const cx = centre.x * rt.width;
+    const cy = centre.y * rt.height;
     const x0 = fullWidth ? 0 : Math.max(0, Math.floor(cx - rxPx * sx) - 2);
     const x1 = fullWidth ? rt.width : Math.min(rt.width, Math.ceil(cx + rxPx * sx) + 2);
     const y0 = Math.max(0, Math.floor(cy - ryPx * sy) - 2);
@@ -545,9 +590,11 @@ export class EclipsePostPass extends Pass {
         sb.tSrc.value = this.rtStreakA.texture;
         (sb.uTexel.value as THREE.Vector2).set(1 / this.rtStreakA.width, 1 / this.rtStreakA.height);
         this.blit(renderer, this.mStreakBlur, this.rtStreakB, this.knobRect(this.rtStreakB, 0, this.streakMaskPx, true, this.rectB));
-        const ru = this.mRays.uniforms;
-        ru.tSrc.value = this.mips[1].texture;
-        this.blit(renderer, this.mRays, this.rtRays, this.knobRect(this.rtRays, this.raysReachPx, this.raysReachPx, false, this.rectR));
+        if (this.raysEnv > 0.01) {
+          const ru = this.mRays.uniforms;
+          ru.tSrc.value = this.mips[1].texture;
+          this.blit(renderer, this.mRays, this.rtRays, this.knobRect(this.rtRays, this.raysReachPx, this.raysReachPx, false, this.rectR, this.burstUV));
+        }
       }
     }
 
@@ -556,6 +603,7 @@ export class EclipsePostPass extends Pass {
     fu.tBloom.value = bloomTex;
     fu.tStreak.value = this.burstActive ? (this.rtStreakB?.texture ?? null) : null;
     fu.tRays.value = this.burstActive ? (this.rtRays?.texture ?? null) : null;
+    fu.uRaysOn.value = this.burstActive && this.raysEnv > 0.01 ? 1 : 0;
     this.blit(renderer, this.mFinal, this.renderToScreen ? null : writeBuffer);
   }
 

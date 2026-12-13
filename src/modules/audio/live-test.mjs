@@ -142,7 +142,18 @@ try {
   s = await inspect();
   check('to light: air + chime', types(s).includes('air') && types(s).includes('chime'), types(s));
   const chime = s.triggers.find((t) => t.type === 'chime');
-  check('chime near the diamond ring (p≈0.44–0.48)', chime && chime.p > 0.42 && chime.p < 0.5, chime?.p);
+  // Where the flash crosses 0.5 on the *current* curves (the choreography may be retuned at any time).
+  const flareOnP = await page.evaluate(async () => {
+    const C = await import('/src/core/choreo.ts');
+    const st = { ...window.__app.ctx.state, reducedMotion: false };
+    const ch = C.createChannels();
+    for (let i = 0; i <= 2000; i++) {
+      st.p = i / 2000;
+      if (C.computeChannels(st, ch).flare >= 0.5) return st.p;
+    }
+    return -1;
+  });
+  check('chime at the diamond ring (flare rising through 0.5, within one frame of p)', chime && flareOnP > 0 && Math.abs(chime.p - flareOnP) < 0.035, { chimeP: chime?.p, flareOnP });
   await wait(1500);
   await page.evaluate(() => window.__app.toggle('keyboard'));
   await wait(1400);

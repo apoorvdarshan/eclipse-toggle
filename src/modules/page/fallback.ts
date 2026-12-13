@@ -4,23 +4,23 @@ import type { Channels, Theme, ToggleState } from '../../core/types';
 import { bump, clamp, damp, lerp, smoothstep, spring } from '../../core/util/math';
 import { Chrome, type ChromeFrame } from './chrome';
 import { DocumentTheme } from './docTheme';
-import { satinUrl } from './fallbackSatin';
+import { paintSatin, satinScale } from './fallbackSatin';
+import { FRONT_SOFT, frontRadius } from './reveal';
 
 /**
  * No-WebGL fallback: a pure DOM/CSS rendition of the toggle (glass pill, liquid knob, SVG moon → eclipse ring → sun),
  * driven by the same choreography (computeChannels / knobPose / TIMING) and spring as the WebGL page, with the same
- * accessibility, persistence and theme sync. The light front is a soft radial mask pouring out of the knob.
+ * accessibility, persistence and theme sync. The light front is the shared themeField() law (reveal.ts) rendered as a
+ * CSS radial mask centred on the knob: the same clean smoothstep falloff the shaders paint.
  * Default export is called by core (src/core/app.ts) when WebGL2 is unavailable or with ?nowebgl=1.
  */
 
 const THEME_KEY = 'eclipse-theme';
 /** Knob centre travel in toggle units — mirrors KNOB_TRAVEL in core/layout.ts (trackW/2 − inset − knobW/2). */
 const TRAVEL = 0.91;
-/** Light-front softness — mirrors `soft` in GLSL themeField(). */
-const SOFT = 0.2;
 const USER_SOURCES = new Set(['pointer', 'keyboard', 'drag', 'shortcut']);
-/** Screen-space direction of the satin folds (lower-left → upper-right), y down. */
-const FOLD = [0.92, -0.39] as const;
+/** Smoothstep sampled at quarter steps: alpha of the light layer across the soft band (1 − s(t)). */
+const MASK_STOPS = [0, 0.25, 0.5, 0.75, 1] as const;
 
 const f2 = (n: number): string => n.toFixed(2);
 
@@ -57,47 +57,6 @@ function poseToP(k: number): number {
     else hi = mid;
   }
   return (lo + hi) / 2;
-}
-
-/**
- * Alpha masks for the light front, rendered once into a canvas: a soft blob a little longer along the folds, with an
- * organic, wavy rim (so the day reads as light pouring out over the cloth, not as a spotlight disc), plus a thin band
- * at its rim for the warm low-sun edge. Blob units: 1 = front radius R; the bitmap spans ±EXTENT.
- */
-const EXTENT = 1.25;
-function frontMasks(): { fill: string; band: string } | null {
-  const N = 320;
-  const cv = document.createElement('canvas');
-  cv.width = N;
-  cv.height = N;
-  const g = cv.getContext('2d');
-  if (!g) return null;
-  const fill = g.createImageData(N, N);
-  const band = g.createImageData(N, N);
-  const ang0 = Math.atan2(FOLD[1], FOLD[0]);
-  const ca = Math.cos(ang0);
-  const sa = Math.sin(ang0);
-  for (let y = 0; y < N; y++) {
-    for (let x = 0; x < N; x++) {
-      const dx = (((x + 0.5) / N) * 2 - 1) * EXTENT;
-      const dy = (((y + 0.5) / N) * 2 - 1) * EXTENT;
-      const ax = dx * ca + dy * sa;
-      const ay = -dx * sa + dy * ca;
-      const a = Math.atan2(ay, ax);
-      let d = Math.hypot(ax * 0.8, ay);
-      const n = 0.016 * Math.sin(2 * a + 0.7) + 0.011 * Math.sin(3 * a + 2.3) + 0.007 * Math.sin(5 * a + 4.1);
-      d += n * smoothstep(0.2, 0.8, d);
-      const i = (y * N + x) * 4 + 3;
-      const lit = 1 - smoothstep(0.42, 1.0, d);
-      fill.data[i] = Math.round(lit * lit * (3 - 2 * lit) * 255);
-      band.data[i] = Math.round(Math.exp(-(((d - 0.78) / 0.17) ** 2)) * 255);
-    }
-  }
-  g.putImageData(fill, 0, 0);
-  const fillUrl = cv.toDataURL('image/png');
-  g.putImageData(band, 0, 0);
-  const bandUrl = cv.toDataURL('image/png');
-  return { fill: `url("${fillUrl}")`, band: `url("${bandUrl}")` };
 }
 
 /** Outline path of a crescent: disc R at the origin minus a disc r at (ox, oy). */
@@ -138,8 +97,8 @@ const RAY_LEN = 7.5;
 const BEAD_A = (-38 * Math.PI) / 180;
 
 const TEMPLATE = `
-<div class="fb-silk fb-silk--dark"></div>
-<div class="fb-silk fb-silk--light"></div>
+<div class="fb-silk fb-silk--dark"><canvas class="fb-silk__img" aria-hidden="true"></canvas></div>
+<div class="fb-silk fb-silk--light"><canvas class="fb-silk__img" aria-hidden="true"></canvas></div>
 <div class="fb-glow"></div>
 <div class="fb-front"></div>
 <div class="fb-stage">
@@ -157,13 +116,14 @@ const TEMPLATE = `
             <circle class="fb-occ" r="${OCC_R}" cx="${CRESCENT[0]}" cy="${CRESCENT[1]}" fill="#000"/>
           </mask>
           <radialGradient id="fb-corona-grad" r="0.5">
-            <stop offset="0.5" stop-color="#ffd7a1" stop-opacity="0"/>
-            <stop offset="0.56" stop-color="#ffe2b8" stop-opacity="0.8"/>
-            <stop offset="0.7" stop-color="#ffd7a1" stop-opacity="0.22"/>
-            <stop offset="1" stop-color="#ffd7a1" stop-opacity="0"/>
+            <stop offset="0.6" stop-color="#ffe6c4" stop-opacity="0"/>
+            <stop offset="0.64" stop-color="#ffe9cc" stop-opacity="0.9"/>
+            <stop offset="0.71" stop-color="#ffd9a8" stop-opacity="0.32"/>
+            <stop offset="0.82" stop-color="#ffd09a" stop-opacity="0.08"/>
+            <stop offset="1" stop-color="#ffd09a" stop-opacity="0"/>
           </radialGradient>
         </defs>
-        <circle class="fb-corona" r="56" fill="url(#fb-corona-grad)" opacity="0"/>
+        <circle class="fb-corona" r="44" fill="url(#fb-corona-grad)" opacity="0"/>
         <g class="fb-rays" stroke-linecap="round" stroke-width="3.3" opacity="0">${rayLines(8, RAY_IN, RAY_IN + RAY_LEN)}</g>
         <circle class="fb-disc" r="${DISC_R}" mask="url(#fb-occ-mask)"/>
         <circle class="fb-ring" r="${DISC_R + 0.6}" fill="none" stroke-width="1.7" opacity="0"/>
@@ -192,6 +152,10 @@ class CssEclipse {
   private readonly root: HTMLDivElement;
   private readonly sw: HTMLButtonElement;
   private readonly light: HTMLElement;
+  private readonly satinDark: HTMLCanvasElement;
+  private readonly satinLight: HTMLCanvasElement;
+  private satinKey = '';
+  private satinTimer = 0;
   private readonly occ: SVGCircleElement;
   private readonly disc: SVGCircleElement;
   private readonly ring: SVGCircleElement;
@@ -241,19 +205,9 @@ class CssEclipse {
       if (!el) throw new Error(`[page/fallback] ${sel} missing`);
       return el;
     };
-    q<HTMLElement>('.fb-silk--dark').style.backgroundImage = satinUrl('dark');
+    this.satinDark = q<HTMLCanvasElement>('.fb-silk--dark > .fb-silk__img');
     this.light = q<HTMLElement>('.fb-silk--light');
-    this.light.style.backgroundImage = satinUrl('light');
-    const masks = frontMasks();
-    if (masks) {
-      this.light.style.setProperty('-webkit-mask-image', masks.fill);
-      this.light.style.setProperty('mask-image', masks.fill);
-      const front = q<HTMLElement>('.fb-front');
-      front.style.setProperty('-webkit-mask-image', masks.band);
-      front.style.setProperty('mask-image', masks.band);
-    } else {
-      root.classList.add('fb--plain-front');
-    }
+    this.satinLight = q<HTMLCanvasElement>('.fb-silk--light > .fb-silk__img');
     this.sw = q<HTMLButtonElement>('.fb-switch');
     this.occ = q<SVGCircleElement>('.fb-occ');
     this.disc = q<SVGCircleElement>('.fb-disc');
@@ -262,7 +216,7 @@ class CssEclipse {
     this.corona = q<SVGCircleElement>('.fb-corona');
     this.rays = q<SVGGElement>('.fb-rays');
     this.rayEls = [...this.rays.querySelectorAll<SVGLineElement>('line')];
-    this.chrome = new Chrome(root, { mute: null });
+    this.chrome = new Chrome(root, { mute: null, persistHint: !this.capture });
 
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     const pParam = this.params.get('p');
@@ -293,9 +247,13 @@ class CssEclipse {
 
     this.bind();
     this.measure();
+    this.paintSatin();
     new ResizeObserver(() => {
       this.measure();
       this.apply(0);
+      window.clearTimeout(this.satinTimer);
+      if (this.capture) this.paintSatin();
+      else this.satinTimer = window.setTimeout(() => this.paintSatin(), 160);
     }).observe(container);
     this.apply(0);
     if (this.capture) root.classList.add('is-live');
@@ -478,6 +436,25 @@ class CssEclipse {
     this.chrome.measure(this.width, this.height);
   }
 
+  /** Paint both satin canvases for the current size (the visible look first, the other one in idle time). */
+  private paintSatin(): void {
+    const w = Math.round(this.width * 1.04);
+    const h = Math.round(this.height * 1.04);
+    const k = satinScale(w, h, window.devicePixelRatio || 1);
+    const key = `${w}x${h}@${k.toFixed(3)}`;
+    if (key === this.satinKey) return;
+    this.satinKey = key;
+    const order: Array<'dark' | 'light'> = this.s.target === 1 ? ['light', 'dark'] : ['dark', 'light'];
+    const paint = (th: 'dark' | 'light'): void => {
+      if (this.satinKey === key) paintSatin(th === 'dark' ? this.satinDark : this.satinLight, th, w, h, k);
+    };
+    paint(order[0]);
+    const w2 = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number };
+    if (this.capture) paint(order[1]);
+    else if (w2.requestIdleCallback) w2.requestIdleCallback(() => paint(order[1]), { timeout: 600 });
+    else window.setTimeout(() => paint(order[1]), 60);
+  }
+
   private setVar(name: string, value: string): void {
     if (this.vars.get(name) === value) return;
     this.vars.set(name, value);
@@ -529,13 +506,15 @@ class CssEclipse {
       oy = EXIT[1] * dist;
     }
     const rays = clamp(ch.rays);
-    // The emerging sun is incandescent for a beat, then its disc cools to ink as daylight reaches the knob, while its
-    // rays keep glowing gold until the world is lit (as in the reference at 3.0 s).
-    const cool = smoothstep(0.015, 0.22, ch.wave);
+    // The rays keep glowing gold until the world is lit (as in the reference at 3.0 s). The disc follows the shared emissive envelope (ch.glow: incandescent through the diamond and the emerging sun,
+    // ink once daylight has filled the world), and never cools while the moon still covers part of it — an ink-black,
+    // half-occluded disc would read as a hole, not as the sun.
+    const cool = (1 - smoothstep(0.12, 0.6, ch.glow)) * smoothstep(0.86, 1, e);
     const coolRays = 1 - smoothstep(0.06, 0.55, ch.glow);
     this.setAttr(this.occ, 'cx', f2(ox));
     this.setAttr(this.occ, 'cy', f2(oy));
-    this.setAttr(this.disc, 'r', f2(sun ? lerp(DISC_R, SUN_R, smoothstep(0, 1, rays)) : DISC_R));
+    // As it cools the incandescent disc contracts into the glyph's disc; the rays then unfurl around it.
+    this.setAttr(this.disc, 'r', f2(sun ? lerp(DISC_R, SUN_R, Math.max(smoothstep(0, 1, rays), cool)) : DISC_R));
     if (sun !== this.sunMode) {
       this.sunMode = sun;
       this.root.classList.toggle('is-sun', sun === 1);
@@ -562,13 +541,13 @@ class CssEclipse {
     this.setVar('--glow', clamp(ch.glow * 1.1 + ch.flare * 0.6).toFixed(3));
     this.setVar('--shade', (bump(e, 0.5, 0.15) * (1 - theme * 0.85)).toFixed(3));
 
-    // Light front: a soft disc centred on the knob, same radius law as themeField().
+    // Light front: themeField() in CSS — theme = 1 − smoothstep(R − soft, R, d / far) around the knob, where far is
+    // the distance to the farthest viewport corner (identical to the shaders' normalisation).
     const kpx = this.trackX + kx * this.unit;
     const kpy = this.trackY;
     const far = Math.hypot(Math.max(kpx, this.width - kpx), Math.max(kpy, this.height - kpy));
-    const R = lerp(-0.02, 1 + SOFT + 0.15, ch.wave) * far;
-    const soft = SOFT * far;
-    const mode = ch.wave <= 0.0005 ? 'off' : R * 0.42 > far * 1.02 ? 'full' : 'mask';
+    const R = frontRadius(ch.wave);
+    const mode = ch.wave <= 0.0005 ? 'off' : R - FRONT_SOFT >= 1.001 ? 'full' : 'mask';
     if (mode !== this.lightMode) {
       this.lightMode = mode;
       this.light.classList.toggle('is-off', mode === 'off');
@@ -576,15 +555,14 @@ class CssEclipse {
     }
     this.setVar('--kpx', `${kpx.toFixed(1)}px`);
     this.setVar('--kpy', `${kpy.toFixed(1)}px`);
-    if (mode === 'mask' || ch.energy > 0.001) {
-      this.setVar('--r0', `${(R - soft).toFixed(1)}px`);
-      this.setVar('--r1', `${(R - soft * 0.5).toFixed(1)}px`);
-      this.setVar('--r2', `${R.toFixed(1)}px`);
-      // Organic mask bitmap: blob radius R (px), bitmap spans ±EXTENT·R around the knob.
-      const half = Math.max(0.5, R) * EXTENT;
-      this.setVar('--ms', `${(half * 2).toFixed(1)}px`);
-      this.setVar('--mx', `${(kpx - half).toFixed(1)}px`);
-      this.setVar('--my', `${(kpy - half).toFixed(1)}px`);
+    if (mode === 'mask') {
+      for (let i = 0; i < MASK_STOPS.length; i++) this.setVar(`--r${i}`, `${((R - FRONT_SOFT * (1 - MASK_STOPS[i])) * far).toFixed(1)}px`);
+    }
+    if (ch.energy > 0.001) {
+      // The moving edge: bump(d, R − soft/2, soft·0.4) — a Gaussian band sampled at 0, ±1 and ±2 widths.
+      const c = (R - FRONT_SOFT * 0.5) * far;
+      const w = FRONT_SOFT * 0.4 * far;
+      for (let i = 0; i < 5; i++) this.setVar(`--b${i}`, `${(c + (i - 2) * w).toFixed(1)}px`);
     }
     this.setVar('--en', ch.energy.toFixed(3));
 

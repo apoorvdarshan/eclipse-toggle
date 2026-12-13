@@ -145,7 +145,7 @@ try {
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="ui-monospace,Menlo,monospace">`;
   svg += `<rect width="100%" height="100%" fill="#0e0d10"/>`;
   svg += `<text x="${M.l}" y="30" fill="#efe6d8" font-size="18" font-weight="600">Eclipse controller — state timelines from real input (scene time, s)</text>`;
-  svg += `<text x="${M.l}" y="52" fill="#8c8273" font-size="12">p: critically damped ω=3.2 · knob: spring ω=18 ζ=0.55 → knobPose(p) · drag: knob under the finger (ω=50 ζ=0.82), p = knobPose⁻¹(knob)</text>`;
+  svg += `<text x="${M.l}" y="52" fill="#8c8273" font-size="12">p: story-paced timeline (glide → held full ring → light; landing spring) · knob: spring → knobPose(p + lead·dp/dt) · drag: knob under the finger (ω=50 ζ=0.82), p = knobPose⁻¹(knob)</text>`;
   const series = [
     { key: 'theme', color: '#6f8fae', w: 1.2, dash: '' },
     { key: 'eclipse', color: '#b48ad6', w: 1.2, dash: '' },

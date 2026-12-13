@@ -17,7 +17,10 @@ import { clamp } from './util/math';
  *               half height); everything that draws sdRoundBox(uKnobSize/2, uKnobRadius) matches the glass.
  * knobSize / knobCenter / knobRadius stay a plain rounded box (what every other module draws); the
  * asymmetry is exported separately through `knobLiquid` for the glass shader
- * (glass silhouette: y' = y / (1 + taper·clamp(x / (knobSize.x/2), −1, 1)) relative to knobCenter).
+ * (glass silhouette: y' = y / (1 + taper·s(u)), u = clamp(x / (knobSize.x/2), −1, 1), s(u) = u·(1.5 − 0.5u²),
+ * relative to knobCenter — a smooth S-curve with zero slope at the ends, so the outline never kinks).
+ *  - braking  : when the knob decelerates, the liquid keeps going and compresses along the motion (strongest when
+ *               it docks into a slot), then rings through the strain spring: a visible squash + damped wobble.
  */
 export interface KnobLiquid {
   /** Signed asymmetry: + → the +x half is taller/fuller (leading-edge bulge when moving right). ≈ ±0.07. */
@@ -40,8 +43,8 @@ export const KNOB_LIQUID = {
   stretchPerSpeed: 0.035,
   maxStretch: 0.2,
   /** Strain spring (horizontal jelly mode). */
-  strainHz: 6.2,
-  strainZeta: 0.15,
+  strainHz: 6.4,
+  strainZeta: 0.16,
   /** Slosh spring (asymmetry mode). */
   sloshHz: 4.2,
   sloshZeta: 0.22,
@@ -50,8 +53,14 @@ export const KNOB_LIQUID = {
   /** Asymmetry per unit of acceleration (mass lags on launch, surges on braking). */
   taperPerAccel: 0.0016,
   maxTaper: 0.055,
-  /** Docking: peak squash strain for a full-speed transit (≈3 units/s), released as a short impulse. */
-  dockSquash: 0.085,
+  /** Braking squash: strain per unit of deceleration (units/s²) — the liquid mass keeps going and compresses. */
+  brakeSquash: 0.0036,
+  /** …at most this much (strain). */
+  maxSquash: 0.095,
+  /** Share of the braking squash away from the slots (the knob decelerates into the eclipse hold by itself). */
+  brakeMid: 0.3,
+  /** Docking: extra squash impulse for a full-speed transit (≈3 units/s), released as a short impulse. */
+  dockSquash: 0.03,
   /** Docking: peak asymmetry surge toward the slot end. */
   dockSurge: 0.022,
   /** Distance of the knob parameter (0..1) from its end at which the knob "docks". */
@@ -77,6 +86,8 @@ const sim = {
   lastX: Number.NaN,
   lastVx: 0,
   accel: 0,
+  /** Smoothed deceleration (units/s², ≥ 0). */
+  decel: 0,
   peak: 0,
   inDock: true,
   impact: 0,
@@ -108,7 +119,7 @@ function step(x: number, v: number, target: number, hz: number, zeta: number, fo
 export function resetKnobShape(): void {
   sim.e = sim.ev = sim.s = sim.sv = 0;
   sim.lastX = Number.NaN;
-  sim.lastVx = sim.accel = sim.peak = sim.impact = sim.kickE = sim.kickS = 0;
+  sim.lastVx = sim.accel = sim.decel = sim.peak = sim.impact = sim.kickE = sim.kickS = 0;
   sim.inDock = true;
 }
 
@@ -124,7 +135,7 @@ export function updateKnobShape(L: Layout, s: ToggleState, dt: number): void {
   // Teleports (capture stills, instant theme changes, first frame): re-seed the simulation at equilibrium.
   const jump = Number.isFinite(sim.lastX) ? Math.abs(L.knobX - sim.lastX) : Infinity;
   const teleport = jump > Math.max(0.2, speed * Math.max(dt, 1 / 60) * 2.5 + 0.06);
-  const eTarget = Math.min(speed * P.stretchPerSpeed, P.maxStretch) * motion;
+  let eTarget = Math.min(speed * P.stretchPerSpeed, P.maxStretch) * motion;
   const sTarget = clamp(vx * P.taperPerSpeed, -P.maxTaper, P.maxTaper) * motion;
 
   if (teleport) {
@@ -133,6 +144,7 @@ export function updateKnobShape(L: Layout, s: ToggleState, dt: number): void {
     sim.s = sTarget;
     sim.sv = 0;
     sim.accel = 0;
+    sim.decel = 0;
     sim.lastVx = vx;
     sim.peak = speed;
     sim.impact = 0;
@@ -143,7 +155,14 @@ export function updateKnobShape(L: Layout, s: ToggleState, dt: number): void {
     // Smoothed acceleration (units/s²).
     const aRaw = (vx - sim.lastVx) / dt;
     sim.accel += (aRaw - sim.accel) * (1 - Math.exp(-40 * dt));
+    // Braking (speed falling): the liquid keeps going and compresses along the motion — strongest when docking.
+    const dRaw = Math.max(0, (Math.abs(sim.lastVx) - speed) / dt);
+    sim.decel += (dRaw - sim.decel) * (1 - Math.exp(-35 * dt));
     sim.lastVx = vx;
+    const endDist = Math.min(s.knob, 1 - s.knob);
+    const nearEnd = 1 - clamp((endDist - 0.02) / 0.22);
+    const brakeGain = P.brakeMid + (1 - P.brakeMid) * nearEnd * nearEnd * (3 - 2 * nearEnd);
+    eTarget -= Math.min(sim.decel * P.brakeSquash * brakeGain, P.maxSquash) * motion;
 
     // Peak speed of the current transit (decays slowly so a long drag doesn't keep a stale peak).
     sim.peak = Math.max(speed, sim.peak * Math.exp(-0.6 * dt));

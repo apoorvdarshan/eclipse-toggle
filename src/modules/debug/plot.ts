@@ -155,9 +155,11 @@ export class CurvePlot {
     g.fillText('CHANNELS  ·  P', 12, 18);
     g.letterSpacing = '0px';
 
-    // Plot background + totality band.
+    // Plot background + held window (paced timeline) + totality band.
     g.fillStyle = 'rgba(255,244,228,0.025)';
     g.fillRect(PX, PY, PW, PH);
+    g.fillStyle = 'rgba(233,192,122,0.07)';
+    g.fillRect(xOf(CURVES.holdFrom), PY, (CURVES.holdTo - CURVES.holdFrom) * PW, PH);
     g.fillStyle = 'rgba(127,200,184,0.09)';
     g.fillRect(xOf(CURVES.totalityStart), PY, (CURVES.totalityEnd - CURVES.totalityStart) * PW, PH);
 
@@ -186,8 +188,8 @@ export class CurvePlot {
     g.textAlign = 'right';
     g.fillText('light', PX + PW, PY + PH + 24);
     g.textAlign = 'center';
-    g.fillStyle = 'rgba(127,200,184,0.85)';
-    g.fillText('totality', xOf((CURVES.totalityStart + CURVES.totalityEnd) / 2), PY + PH + 24);
+    g.fillStyle = 'rgba(233,192,122,0.85)';
+    g.fillText('hold', xOf((CURVES.holdFrom + CURVES.holdTo) / 2), PY + PH + 24);
 
     // Landmarks: knob centre + diamond ring.
     g.setLineDash([2, 3]);

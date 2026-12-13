@@ -64,7 +64,9 @@ const create: ModuleFactory = (ctx) => {
     uKnobB: { value: new THREE.Vector4(0.28, 0.5, 0.2, 1.0) },
     uCausA: { value: new THREE.Vector4(0.16, 0.45, 0.45, 1) },
     uCausB: { value: new THREE.Vector4(0.5, 1.9, 0.04, 0.6) },
-    uSpillA: { value: new THREE.Vector4(0.01, 0.16, 0.1, 0.55) },
+    // Spill stays on the track floor and stays subtle: the light the knob throws onto the cloth belongs to the
+    // background (silk) — here it only grazes the glass floor around the lens.
+    uSpillA: { value: new THREE.Vector4(0.008, 0.05, 0.022, 0.55) },
     uLiquid: { value: new THREE.Vector3() },
     uPhase: { value: 0 },
     uCausDark: { value: PALETTE.dark.high.clone() },

@@ -214,10 +214,11 @@ void main() {
 `;
 
 /**
- * Screen-space light scattering (GPU Gems 3, ch. 13) toward the knob centre, sampling only the hottest corona/bead
- * pixels. Samples are soft-compressed so one blinding bead cannot become a searchlight beam. Because every tap of a
- * pixel lies on the same radial line, the angular structure (fine shafts) and the radial fade-in (the lens interior
- * stays dark at totality, the burst lives on the cloth around it) are applied once per pixel.
+ * The diamond-ring burst: screen-space light scattering (GPU Gems 3, ch. 13) toward the bead itself, sampling only
+ * the hottest pixels around it (the bead, not the ring). Samples are soft-compressed so the bead cannot become a
+ * searchlight beam; the march stops short of the source, so the burst is short by construction. Because every tap
+ * of a pixel lies on the same radial line, the fine angular shafts and the fade-in around the bead's core are
+ * applied once per pixel.
  */
 export const RAYS_FRAG = /* glsl */ `
 ${SHARED}
@@ -230,10 +231,11 @@ uniform float uOuter;   // output fade-in end (px)
 uniform float uThresh;  // extra threshold on the bloom excess
 uniform float uComp;    // sample compression knee
 uniform float uSeed;
+uniform vec2 uBurstUV;  // the bead (screen uv)
 varying vec2 vUv;
 #define RAY_TAPS 40
 void main() {
-  vec2 toL = uKnobUV - vUv;
+  vec2 toL = uBurstUV - vUv;
   vec2 stepv = toL * (uDensity / float(RAY_TAPS));
   vec2 p = vUv + stepv * hash12(gl_FragCoord.xy + uSeed);
   float decay = 1.0;
@@ -243,16 +245,16 @@ void main() {
     float br = max(s.r, max(s.g, s.b));
     s *= max(br - uThresh, 0.0) / max(br, 1e-4);
     s *= 1.0 / (1.0 + max(br - uThresh, 0.0) / uComp);
-    float dpx = length((p - uKnobUV) * uResolution);
-    acc += s * ((1.0 - smoothstep(uMaskR * 0.8, uMaskR, dpx)) * decay);
+    float dpx = length((p - uBurstUV) * uResolution);
+    acc += s * ((1.0 - smoothstep(uMaskR * 0.6, uMaskR, dpx)) * decay);
     decay *= uDecay;
     p += stepv;
   }
-  vec2 dc = (vUv - uKnobUV) * uResolution;
+  vec2 dc = (vUv - uBurstUV) * uResolution;
   float dl = length(dc);
   vec2 cs = dc / max(dl, 1e-3);
-  float shafts = 0.6 * vnoise(cs * 4.5 + 17.0) + 0.4 * vnoise(cs * 11.0 + 5.0);
-  shafts = 0.4 + 1.25 * shafts * shafts;
+  float shafts = 0.6 * vnoise(cs * 5.5 + 17.0) + 0.4 * vnoise(cs * 13.0 + 5.0);
+  shafts = 0.55 + 0.9 * shafts * shafts;
   float ramp = smoothstep(uInner, uOuter, dl);
   gl_FragColor = vec4(acc * (shafts * ramp / float(RAY_TAPS)), 1.0);
 }
@@ -275,12 +277,16 @@ uniform float uConserve;
 uniform float uBurstOn;
 uniform vec3 uStreakColor;    // tint × gain × envelope
 uniform vec3 uRaysColor;
-uniform float uRaysReach;     // px: beyond this the rays buffer is ~0
+uniform float uRaysReach;     // px from the bead: beyond this the rays buffer is ~0
+uniform vec2 uBurstUV;        // the bead (screen uv)
+uniform float uRaysOn;
+uniform vec3 uGlareColor;     // bead glare: tint × gain × envelope
+uniform vec3 uGlareShape;     // x core radius (px), y halo radius (px), z shaft contrast
 uniform float uCAPx;          // lateral CA at the corners (px)
-uniform vec2 uVignette;       // dark, light
-uniform vec2 uExposure;       // dark, light
+uniform vec2 uVignette;       // dark, light (mixed by the global theme)
+uniform vec2 uExposure;       // dark, light (mixed by the global theme)
 uniform float uToneMapper;    // 0 AgX, 1 Khronos PBR Neutral
-uniform float uLightNeutral;  // per-pixel blend toward Khronos Neutral where the world is lit (clean ivory; AgX keeps the night's champagne)
+uniform float uLightNeutral;  // day: blend toward Khronos Neutral in the highlights (global theme; clean pearl, AgX keeps the night's champagne)
 uniform vec4 uGradeDark;      // x contrast power, y highlight lift, z highlight tint amount, w saturation
 uniform vec4 uGradeLight;
 uniform vec3 uHiTintDark;
@@ -368,8 +374,12 @@ vec3 ecSrgbEncode(vec3 c) {
 
 void main() {
   vec2 uv = vUv;
+  // Local light front: only the bloom threshold/strength follow it (pale satin never hazes where it is day).
+  // Everything that shapes the tone (curve, exposure, grade, vignette) uses the global theme: one curve per frame,
+  // so nothing can seam along the front.
   vec2 tf = ecThemeFront(uv);
   float th = tf.x;
+  float thG = saturate(uTheme);
 
   // Radial coordinate: 0 at the centre … 1 in the corners (aspect-correct).
   vec2 asp = vec2(uAspect, 1.0);
@@ -401,10 +411,22 @@ void main() {
     col += uDebugView > 2.5 ? vec3(0.0) : k * (b - (uDebugView > 1.5 ? 0.0 : uConserve) * ecExcess(col, thr, uKneeRatio));
   }
 
-  // Diamond-ring burst (only rendered while the flare is alive).
+  // Diamond-ring burst (only rendered while the flare is alive): the streak, the bead's glare, optional rays.
   if (uBurstOn > 0.5) {
     col += texture2D(tStreak, uv).rgb * uStreakColor;
-    if (length((uv - uKnobUV) * uResolution) < uRaysReach) {
+    // Bead glare: the lens' point-spread around the brilliant point — a tight core glow and a short soft halo
+    // with fine angular shafts (sampled on the unit direction: seamless), centred exactly on the bead.
+    if (uGlareColor.r > 1e-4) {
+      vec2 gp = (uv - uBurstUV) * uResolution;
+      float gd = length(gp);
+      vec2 gc = gp / max(gd, 1e-3);
+      float sh = 0.62 * vnoise(gc * 7.0 + 31.0) + 0.38 * vnoise(gc * 17.0 + 3.0);
+      sh = mix(1.0, 0.25 + 1.5 * sh * sh, uGlareShape.z);
+      float hr = gd / uGlareShape.y;
+      float glare = 0.9 * exp(-gd / uGlareShape.x) + 0.32 * sh / (1.0 + hr * hr * hr);
+      col += uGlareColor * glare;
+    }
+    if (uRaysOn > 0.5 && length((uv - uBurstUV) * uResolution) < uRaysReach) {
       vec2 rt = 1.5 / (uResolution * 0.25);
       vec3 rays = texture2D(tRays, uv).rgb * 0.4
         + (texture2D(tRays, uv + vec2(rt.x, 0.0)).rgb + texture2D(tRays, uv - vec2(rt.x, 0.0)).rgb
@@ -413,29 +435,31 @@ void main() {
     }
   }
 
-  // Vignette: deeper at night, barely there by day — follows the light front.
+  // Vignette: deeper at night, barely there by day.
   float vg = smoothstep(0.18, 1.2, r);
-  col *= 1.0 - mix(uVignette.x, uVignette.y, th) * vg * vg;
+  col *= 1.0 - mix(uVignette.x, uVignette.y, thG) * vg * vg;
 
-  col *= mix(uExposure.x, uExposure.y, th);
+  col *= mix(uExposure.x, uExposure.y, thG);
 
-  // AgX for the night (keeps champagne highlights from going mustard), Khronos Neutral for the day (pearl/ivory
-  // instead of AgX's grey), blended per pixel by the shared light front like the rest of the grade.
-  float nk = uToneMapper > 0.5 ? 1.0 : saturate(uLightNeutral * th);
+  // One tone curve for the whole frame. AgX everywhere at night (rich toe, champagne highlights that never turn
+  // mustard); by day Khronos Neutral is blended into the highlights (pearl/ivory instead of AgX grey). The blend is
+  // global (theme channel) and weighted by luminance, so the shadows keep the same AgX toe in both themes: the
+  // remaining night is not re-graded while the day spreads, and the curve stays monotonic.
+  float nk = uToneMapper > 0.5 ? 1.0 : saturate(uLightNeutral * thG) * smoothstep(0.05, 0.42, luma(col));
   vec3 tm;
   if (nk <= 0.0) tm = ecAgX(col);
   else if (nk >= 1.0) tm = ecNeutral(col);
   else tm = mix(ecAgX(col), ecNeutral(col), nk);
   vec3 s = ecSrgbEncode(tm);
 
-  // Grade (display-encoded space), mixed per pixel by the local theme.
-  vec4 G = mix(uGradeDark, uGradeLight, th);
+  // Grade (display-encoded space), mixed by the global theme.
+  vec4 G = mix(uGradeDark, uGradeLight, thG);
   s = pow(max(s, vec3(0.0)), vec3(G.x));
-  float bp = uBlackDark * (1.0 - th);
+  float bp = uBlackDark * (1.0 - thG);
   s = max(s - bp, 0.0) / (1.0 - bp);
   s += G.y * s * (1.0 - s);
   float L = luma(s);
-  vec3 hiTint = mix(uHiTintDark, uHiTintLight, th);
+  vec3 hiTint = mix(uHiTintDark, uHiTintLight, thG);
   s *= mix(vec3(1.0), hiTint, G.z * smoothstep(0.2, 0.95, L));
   L = luma(s);
   s = clamp(mix(vec3(L), s, G.w), 0.0, 1.0);

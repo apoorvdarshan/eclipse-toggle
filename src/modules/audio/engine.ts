@@ -3,6 +3,7 @@ import type { Channels, ToggleState } from '../../core/types';
 import { compressorMakeupGain, mulberry32, noiseChannel, reverbChannel, smooth01, toAudioBuffer, type ReverbShape } from './dsp';
 import {
   AirVoice,
+  BloomVoice,
   PadVoice,
   RimVoice,
   createSoftWave,
@@ -57,7 +58,7 @@ export interface AudioSettings {
 export const DEFAULT_SETTINGS: Readonly<AudioSettings> = { volume: 1, reverb: 1, air: 1, chime: 1, drag: 1, transpose: 0 };
 
 export interface TriggerEvent {
-  type: 'tick' | 'chime' | 'ping' | 'pad' | 'air' | 'rim' | 'mute' | 'unmute';
+  type: 'tick' | 'chime' | 'ping' | 'pad' | 'air' | 'rim' | 'bloom' | 'mute' | 'unmute';
   /** Audio time the sound starts. */
   time: number;
   p: number;
@@ -69,6 +70,8 @@ export interface TriggerEvent {
 export const MIX = {
   tick: { level: 0.0375, send: 0.1 },
   chime: { level: 0.084, send: 0.5 },
+  /** Flare-driven bloom: quiet dry, mostly reverb (wet = level × send). */
+  bloom: { level: 0.012, send: 3.2 },
   ping: { level: 0.066, send: 0.7 },
   pad: { level: 0.048, send: 0.35 },
   air: { shimmer: 0.25, sigh: 0.13, res: 1.0, send: 0.12 },
@@ -220,6 +223,8 @@ export class EclipseAudioEngine {
   private pad: PadVoice | null = null;
   private air: AirVoice | null = null;
   private rim: RimVoice | null = null;
+  private bloom: BloomVoice | null = null;
+  private bloomQuiet = 0;
   private airIdle = 0;
   private rimIdle = 0;
 
@@ -227,6 +232,9 @@ export class EclipseAudioEngine {
   private prevP = 0;
   private prevPress = 0;
   private prevEnergy = 0;
+  private prevFlare = 0;
+  /** Direction of the last p movement (+1 toward light, −1 toward dark). */
+  private dir = 1;
   private vel = 0;
   private pressArmed = true;
   private flareArmed = true;
@@ -347,9 +355,11 @@ export class EclipseAudioEngine {
       this.started = true;
       this.prevP = p;
       this.prevEnergy = fr.energy;
+      this.prevFlare = fr.flare;
       this.prevPress = 0; // a press already under way when audio wakes up still ticks
     }
     const dp = p - this.prevP;
+    if (dp !== 0) this.dir = dp > 0 ? 1 : -1;
     const teleport = Math.abs(dp) > TELEPORT;
     if (teleport) this.vel = 0;
     else if (fr.dt > 0) this.vel += (dp / fr.dt - this.vel) * (1 - Math.exp(-fr.dt * 30));
@@ -364,12 +374,14 @@ export class EclipseAudioEngine {
         this.pressArmed = false;
         if (play) this.tick(now + LOOKAHEAD, 1);
       }
-      // Diamond ring (ch.flare rising through 0.5): bloom toward light, glass ping toward dark.
-      if (this.flareArmed && dp !== 0 && now - this.lastFlareAt > MIN_FLARE_GAP && this.crossedFlare(this.prevP, p)) {
+      // Diamond ring: the live flash channel rising through 0.5 (whatever drives it); if a fast fling carried p across
+      // the whole flash between two frames, the authoritative curve is sub-sampled so the moment is never skipped.
+      const live = this.prevFlare < FLARE_ON && fr.flare >= FLARE_ON;
+      if (this.flareArmed && now - this.lastFlareAt > MIN_FLARE_GAP && (live || (dp !== 0 && this.crossedFlare(this.prevP, p)))) {
         this.flareArmed = false;
         this.lastFlareAt = now;
         if (play) {
-          if (dp > 0) this.chime(now, fr);
+          if (this.dir > 0) this.chime(now, fr);
           else this.ping(now, fr);
         }
       }
@@ -381,6 +393,7 @@ export class EclipseAudioEngine {
 
     this.updateAir(fr, play);
     this.updateRim(fr, play);
+    this.updateBloom(fr, play);
     if (this.pad) {
       if (now < this.pad.end) this.pad.track(now, fr.theme);
       else this.pad = null;
@@ -388,6 +401,7 @@ export class EclipseAudioEngine {
     this.prevP = p;
     this.prevPress = fr.press;
     this.prevEnergy = fr.energy;
+    this.prevFlare = fr.flare;
   }
 
   /** Committed toggle (not drags: those already played their story while scrubbing). */
@@ -450,7 +464,7 @@ export class EclipseAudioEngine {
 
   /** True when nothing has sounded (reverb tail included) for `quiet` seconds. */
   idle(now: number, quiet: number): boolean {
-    return !this.air && !this.rim && now > this.busyUntil + REVERB.seconds + quiet;
+    return !this.air && !this.rim && !this.bloom && now > this.busyUntil + REVERB.seconds + quiet;
   }
 
   dispose(): void {
@@ -498,6 +512,17 @@ export class EclipseAudioEngine {
       }),
     );
     this.emit('chime', t, fr.p, k);
+    // The bloom rides the flash envelope from here on (see updateBloom).
+    if (!fr.reduced && this.settings.chime > 0) {
+      this.bloom?.release(t, 0.08);
+      this.bloom = new BloomVoice(this.bus, t, {
+        level: MIX.bloom.level * this.settings.chime * k,
+        send: MIX.bloom.send,
+        transpose: this.settings.transpose,
+      });
+      this.bloomQuiet = 0;
+      this.emit('bloom', t, fr.p, k);
+    }
   }
 
   private ping(now: number, fr: AudioFrame): void {
@@ -577,6 +602,25 @@ export class EclipseAudioEngine {
     });
   }
 
+  /** The bloom follows ch.flare every frame; released once the flash has faded (or sound stops). */
+  private updateBloom(fr: AudioFrame, play: boolean): void {
+    const b = this.bloom;
+    if (!b) return;
+    const now = fr.now;
+    if (!play) {
+      b.release(now, 0.05);
+      this.bloom = null;
+      return;
+    }
+    b.drive(now, fr.flare, 1);
+    this.bloomQuiet = fr.flare < 0.015 ? this.bloomQuiet + fr.dt : 0;
+    if (this.bloomQuiet > 0.35) {
+      b.release(now, 0.9);
+      this.busyUntil = Math.max(this.busyUntil, now + 1);
+      this.bloom = null;
+    }
+  }
+
   private updateRim(fr: AudioFrame, play: boolean): void {
     const now = fr.now;
     if (!this.rim) {
@@ -629,6 +673,8 @@ export class EclipseAudioEngine {
     this.air = null;
     this.rim?.release(t, 0.03);
     this.rim = null;
+    this.bloom?.release(t, 0.03);
+    this.bloom = null;
     this.pad = null;
   }
 

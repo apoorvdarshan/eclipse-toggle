@@ -14,26 +14,23 @@ function createGlass(ctx: AppContext) {
     uTaper: { value: 0 },
     uImpact: { value: 0 },
     uCornerN: { value: 2.0 },
-    uCornerScale: { value: 1.0 },
-    uDome: { value: 0.32 },
-    uRimWidth: { value: 0.155 },
-    uProfileK: { value: 2.3 },
-    uBevel: { value: 1.6 },
-    uRefract: { value: 0.095 },
-    uMagnify: { value: 1.08 },
-    uDispersion: { value: 0.12 },
-    uLodBias: { value: 0.5 },
-    uRimFrost: { value: 0.55 },
-    uSmoke: { value: 0.5 },
-    uMilk: { value: 0.1 },
+    uRimWidth: { value: 0.095 },
+    uProfileK: { value: 2.0 },
+    uBevel: { value: 1.25 },
+    uDome: { value: 0.12 },
+    uRefract: { value: 0.1 },
+    uMagnify: { value: 1.07 },
+    uDispersion: { value: 0.22 },
+    uRimBlur: { value: 2.8 },
+    uSmoke: { value: 1.0 },
     uReflect: { value: 1.0 },
     uGlint: { value: 1.0 },
+    uEdge: { value: 1.0 },
+    uTIR: { value: 0.5 },
     uInnerBand: { value: 1.0 },
-    uEdgeDark: { value: 0.55 },
-    uHairline: { value: 1.0 },
+    uFaceBands: { value: 1.0 },
     uSheen: { value: 1.0 },
-    uTotalityDark: { value: 0.8 },
-    uInnerGlow: { value: 1.0 },
+    uCatch: { value: 1.0 },
     uCorona: { value: PALETTE.corona.clone() },
     uDebugView: { value: 0 },
   };
@@ -71,27 +68,24 @@ const create: ModuleFactory = async (ctx) => {
 
   const T = (key: keyof typeof u, min: number, max: number, step = 0.001, label?: string) =>
     ctx.tweaks.add({ folder: 'knob', target: u[key], key: 'value', min, max, step, label: label ?? String(key).slice(1) });
-  T('uRefract', 0, 0.5);
-  T('uMagnify', 1, 1.3);
-  T('uRimWidth', 0.06, 0.4);
-  T('uProfileK', 2, 5, 0.01);
+  T('uRimWidth', 0.06, 0.35);
+  T('uProfileK', 1.6, 4, 0.01);
   T('uBevel', 0.3, 4, 0.01);
   T('uCornerN', 2, 4, 0.01);
-  T('uCornerScale', 0.8, 1.3);
-  T('uDome', 0, 2, 0.01);
+  T('uDome', 0, 1, 0.005);
+  T('uRefract', 0, 0.5);
+  T('uMagnify', 1, 1.3);
   T('uDispersion', 0, 0.3);
-  T('uLodBias', 0, 2);
-  T('uRimFrost', 0, 4, 0.01);
-  T('uSmoke', 0, 1);
-  T('uMilk', 0, 0.6);
+  T('uRimBlur', 0, 5, 0.01);
+  T('uSmoke', 0, 3, 0.01);
+  T('uTIR', 0, 1, 0.01);
   T('uReflect', 0, 2);
   T('uGlint', 0, 3);
+  T('uEdge', 0, 3);
   T('uInnerBand', 0, 3);
-  T('uEdgeDark', 0, 1);
-  T('uHairline', 0, 3);
+  T('uFaceBands', 0, 3);
   T('uSheen', 0, 3);
-  T('uTotalityDark', 0, 1);
-  T('uInnerGlow', 0, 3);
+  T('uCatch', 0, 3);
   T('uDebugView', 0, 6, 1, 'debugView');
   const LQ = KNOB_LIQUID as unknown as Record<string, number>;
   const L = (key: string, min: number, max: number, step = 0.001) =>
@@ -104,6 +98,9 @@ const create: ModuleFactory = async (ctx) => {
   L('sloshZeta', 0.03, 1, 0.01);
   L('taperPerSpeed', 0, 0.05);
   L('taperPerAccel', 0, 0.006, 0.0001);
+  L('brakeSquash', 0, 0.012, 0.0001);
+  L('maxSquash', 0, 0.2);
+  L('brakeMid', 0, 1, 0.01);
   L('dockSquash', 0, 0.2);
   L('dockSurge', 0, 0.08);
   L('pressX', 0, 0.15);
