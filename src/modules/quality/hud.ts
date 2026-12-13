@@ -166,7 +166,8 @@ export class StatsHud {
     const box = this.fields.get('msbox');
     const cls = 'eq-ms' + (d.level === 2 ? ' eq-bad' : d.level === 1 ? ' eq-warn' : '');
     if (box && box.className !== cls) box.className = cls;
-    this.set('gpu', d.gpuMs >= 0 ? `${d.gpuSource === 'probe' ? '~' : ''}${d.gpuMs.toFixed(1)} ms` : 'n/a');
+    // Timer queries can double-count overlapping command buffers (ANGLE-Metal): shown as an upper bound (≤).
+    this.set('gpu', d.gpuMs >= 0 ? `${d.gpuSource === 'probe' ? '~' : '≤'}${d.gpuMs.toFixed(1)} ms` : 'n/a');
     const gpuEl = this.fields.get('gpu');
     const dim = d.gpuSource === 'timer' && !d.gpuTrusted;
     if (gpuEl && gpuEl.classList.contains('eq-dim') !== dim) gpuEl.classList.toggle('eq-dim', dim);

@@ -27,7 +27,8 @@ const create: ModuleFactory = (ctx) => {
     uSilkA: { value: new THREE.Vector4(0.16, 0.55, 1.1, 0.08) },
     uSilkB: { value: new THREE.Vector4(0.24, 0.34, 0.42, 0.38) },
     uTintDark: { value: new THREE.Color(0.5, 0.46, 0.42) },
-    uTintLight: { value: new THREE.Color(0.56, 0.47, 0.37) },
+    // warm grey, not peach: the ivory satin's own shadows are only faintly warm
+    uTintLight: { value: new THREE.Color(0.58, 0.52, 0.45) },
   };
   const silkMat = new THREE.ShaderMaterial({
     name: 'lightplay.silkShadow',

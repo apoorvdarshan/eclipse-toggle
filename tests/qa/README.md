@@ -8,7 +8,7 @@ running: the harness closes Chrome and Vite on exit, on SIGINT/SIGTERM and from 
 node tests/qa/run.mjs                              # everything, ≈6 min incl. the 60 s soak
 QA_ONLY=keyboard,touch node tests/qa/run.mjs       # checks whose name contains a substring
 QA_SOAK_S=20 QA_RUN=r2 node tests/qa/run.mjs       # shorter soak, output folder name
-QA_USE=silk-b node tests/qa/run.mjs                # whole suite with a background variant (?use=silk-b)
+QA_USE=<variant> node tests/qa/run.mjs             # whole suite with a registered module variant (?use=…)
 QA_RETRY=0 …                                       # don't re-run a failing check (default: one retry)
 ```
 
@@ -32,5 +32,5 @@ during a check fails that check.
 | robustness | WebGL context loss mid-transition recovers; window blur, pointercancel, Escape mid-drag never stick; two-finger tap toggles once |
 | contrast | WCAG 1.4.3 estimate for the hint / status / wordmark on both themes |
 | no JS / no WebGL | noscript message; DOM fallback switch semantics, keyboard, persistence |
-| variants | `?use=silk-a|b|c` swap in and toggle without errors |
+| keyboard shortcuts | WCAG 2.1.4: the shortcuts switch turns D / M off (aria-keyshortcuts removed, announced), persists across reloads, and back on |
 | soak | 60 s of mixed input: zero console errors, JS heap / DOM nodes / listeners / GPU textures, geometries and programs stable after GC, frame-time histogram |

@@ -48,10 +48,15 @@ function projectUV(x: number, y: number, L: Layout, cam: THREE.PerspectiveCamera
   return out.set(_v.x * 0.5 + 0.5, _v.y * 0.5 + 0.5);
 }
 
+/** Responsive toggle size: the track's width in CSS px for this viewport (layout.cssPxPerUnit = this / DIM.trackW). */
+export function trackCssWidth(size: Size): number {
+  const portrait = size.aspect < 0.85;
+  return portrait ? Math.min(size.width * 0.8, 520) : clamp(size.width * 0.42, 300, 760);
+}
+
 export function updateLayout(L: Layout, s: ToggleState, size: Size, cam: THREE.PerspectiveCamera, dt: number): void {
   // Responsive size: track width in CSS px.
-  const portrait = size.aspect < 0.85;
-  const targetCss = portrait ? Math.min(size.width * 0.8, 520) : clamp(size.width * 0.42, 300, 760);
+  const targetCss = trackCssWidth(size);
   const visibleH = 2 * CAMERA.z * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
   const cssPerWorld = size.height / visibleH;
   L.scale = targetCss / (DIM.trackW * cssPerWorld);

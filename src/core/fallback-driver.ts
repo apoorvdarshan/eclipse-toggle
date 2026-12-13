@@ -1,6 +1,6 @@
 import type { AppContext, ScrubPose, Theme } from './types';
-import { TIMING, knobPose } from './choreo';
-import { clamp, spring } from './util/math';
+import { TIMING, knobPose, stepStory } from './choreo';
+import { clamp } from './util/math';
 
 /**
  * Minimal state driver used when no module provides state (e.g. ?solo=silk). The controller module replaces it.
@@ -9,6 +9,7 @@ import { clamp, spring } from './util/math';
 export class FallbackDriver {
   private scrubPose: ScrubPose | null = null;
   private hold = 0;
+  private readonly st = { p: 0, v: 0, k: 0, kv: 0 };
 
   constructor(
     private readonly ctx: AppContext,
@@ -51,13 +52,21 @@ export class FallbackDriver {
       if (this.hold > TIMING.demoHold) this.toggle('demo');
     }
     const wasMoving = s.p !== s.target;
-    [s.p, s.pVel] = spring(s.p, s.pVel, s.target, s.reducedMotion ? TIMING.reducedOmega : TIMING.omega, 1, dt);
-    if (Math.abs(s.p - s.target) < 1e-4 && Math.abs(s.pVel) < 1e-3) {
+    // The same story-paced timeline + knob spring as the controller (held ring, sunrise pace, liquid docking).
+    const st = this.st;
+    st.p = s.p;
+    st.v = s.pVel;
+    st.k = s.knob;
+    st.kv = s.knobVel;
+    stepStory(st, s.target, dt, s.reducedMotion);
+    s.p = clamp(st.p);
+    s.pVel = st.v;
+    s.knob = st.k;
+    s.knobVel = st.kv;
+    if (Math.abs(s.p - s.target) < 1e-3 && Math.abs(s.pVel) < 5e-3) {
       s.p = s.target;
       s.pVel = 0;
       if (wasMoving) this.ctx.events.emit('settle', { theme: s.target });
     }
-    s.p = clamp(s.p);
-    [s.knob, s.knobVel] = spring(s.knob, s.knobVel, knobPose(s.p), TIMING.knobOmega, TIMING.knobZeta, dt);
   }
 }

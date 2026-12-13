@@ -137,7 +137,30 @@ body {
     calc(var(--ec-px) + env(safe-area-inset-left, 0px));
 }
 
+/* The tools (keyboard shortcuts, sound) live in the tail layer (after the switch in Tab order) but sit on the top line. */
+.ec-tools {
+  position: absolute;
+  top: calc(var(--ec-py) + env(safe-area-inset-top, 0px));
+  right: calc(var(--ec-px) + env(safe-area-inset-right, 0px));
+  height: 18px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ec-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 .ec-wordmark {
+  min-height: 18px;
   margin: 0;
   display: inline-flex;
   align-items: center;
@@ -163,6 +186,7 @@ body {
   filter: drop-shadow(0 0 1px var(--ec-halo-tight)) drop-shadow(0 0 6px var(--ec-halo));
 }
 
+.ec-keys,
 .ec-sound {
   pointer-events: auto;
   -webkit-appearance: none;
@@ -188,12 +212,52 @@ body {
 .ec-sound.ec-item {
   color: color-mix(in oklab, var(--ec-ink), var(--ec-warm) calc(var(--f) * 45%));
 }
+/* Keyboard-shortcuts switch: same ink as the sound button (chrome mirrors its --s / --f), a notch quieter. */
+.ec-keys {
+  --s: 0;
+  --f: 0;
+  --ec-ink: color-mix(in oklab, var(--ec-ink-dark), var(--ec-ink-light) calc(var(--s) * 100%));
+  --ec-warm: color-mix(in oklab, var(--ec-warm-dark), var(--ec-warm-light) calc(var(--s) * 100%));
+  --ec-halo: color-mix(in oklab, rgb(0 0 0 / 0.4), rgb(255 252 247 / 0.46) calc(var(--s) * 100%));
+  --ec-halo-tight: color-mix(in oklab, rgb(0 0 0 / 0.22), rgb(255 252 247 / 0.26) calc(var(--s) * 100%));
+  margin: -9px 0;
+  color: var(--ec-ink-dark);
+  color: color-mix(in oklab, var(--ec-ink), var(--ec-warm) calc(var(--f) * 45%));
+  opacity: 0.5;
+}
+.ec-keys__glyph {
+  display: block;
+  width: 20px;
+  height: 20px;
+  overflow: visible;
+  filter: drop-shadow(0 0 1px var(--ec-halo-tight)) drop-shadow(0 0 6px var(--ec-halo));
+}
+.ec-keys__off {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.ec-keys.is-off {
+  opacity: 0.42;
+}
+.ec-keys.is-off .ec-keys__off {
+  opacity: 1;
+}
+.ec-keys:hover,
 .ec-sound:hover {
   opacity: 1;
   background-color: color-mix(in oklab, currentColor 8%, transparent);
 }
+.ec-keys:active,
 .ec-sound:active {
   background-color: color-mix(in oklab, currentColor 13%, transparent);
+}
+.ec-keys:focus {
+  outline: none;
+}
+.ec-keys:focus-visible {
+  opacity: 1;
+  outline: 1px solid currentColor;
+  outline-offset: -2px;
 }
 .ec-sound.is-muted {
   opacity: 0.52;
@@ -222,6 +286,10 @@ body {
     height: 44px;
     margin: -13px -13px -13px 0;
   }
+  /* single-key shortcuts need a keyboard: no switch for them on touch screens */
+  .ec-keys {
+    display: none;
+  }
 }
 
 .ec-bottom {
@@ -249,6 +317,19 @@ body {
 .is-live .ec-hint {
   opacity: 0.62;
 }
+/* Dark ink on the pale satin needs more weight to keep 4.5:1 over the lower folds. */
+:root[data-theme='light'] .is-live .ec-hint {
+  opacity: 0.92;
+}
+.ec-hint__nokeys {
+  display: none;
+}
+.ec-hint.is-nokeys .ec-hint__fine {
+  display: none;
+}
+.ec-hint.is-nokeys .ec-hint__nokeys {
+  display: inline;
+}
 .ec-hint__inner {
   display: inline-flex;
   align-items: center;
@@ -274,7 +355,8 @@ body {
   display: none;
 }
 @media (hover: none) and (pointer: coarse) {
-  .ec-hint__fine {
+  .ec-hint__fine,
+  .ec-hint.is-nokeys .ec-hint__nokeys {
     display: none;
   }
   .ec-hint__coarse {
@@ -295,6 +377,10 @@ body {
   line-height: 1;
   text-transform: uppercase;
   opacity: 0.66;
+}
+/* Dark ink over the pale satin's lower-right fold needs more weight for 4.5:1 at this size. */
+:root[data-theme='light'] .ec-status {
+  opacity: 0.82;
 }
 /* A short hairline leads into the label, like a caption rule. */
 .ec-status::before {
@@ -357,6 +443,7 @@ body {
 .ec-capture .eclipse > canvas,
 .ec-capture .ec-chrome,
 .ec-capture .ec-hint,
+.ec-capture .ec-keys,
 .ec-capture .ec-sound {
   transition: none !important;
   animation: none !important;
@@ -381,7 +468,9 @@ body {
 
 @media (forced-colors: active) {
   .ec-item,
-  .ec-mark {
+  .ec-keys,
+  .ec-mark,
+  .ec-keys__glyph {
     color: CanvasText;
     text-shadow: none;
     filter: none;
@@ -389,6 +478,7 @@ body {
   .ec-status::before {
     background: CanvasText;
   }
+  .ec-keys:focus-visible,
   .ec-sound:focus-visible {
     outline-color: Highlight;
   }

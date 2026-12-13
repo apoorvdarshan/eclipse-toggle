@@ -7,10 +7,10 @@ import { Emitter } from './emitter';
 import { createSharedUniforms, syncSharedUniforms } from './uniforms';
 import { computeChannels, createChannels, knobPose } from './choreo';
 import { computeLighting, createLighting, PALETTE } from './palette';
-import { CAMERA, createLayout, updateLayout } from './layout';
+import { CAMERA, DIM, createLayout, trackCssWidth, updateLayout } from './layout';
 import { DEFAULT_ORDER, MODULES } from './modules';
 import { FallbackDriver } from './fallback-driver';
-import { createCopyMaterial, fullscreenMesh } from './util/fullscreen';
+import { createRegionCopyMaterial, createUpsampleMaterial, fullscreenMesh } from './util/fullscreen';
 import { createTweaks } from './tweaks';
 import { clamp } from './util/math';
 
@@ -78,6 +78,10 @@ export class EclipseApp {
   private skipCounter = 0;
   private readonly clearColor = new THREE.Color();
   private readonly bufSize = new THREE.Vector2();
+  /** Knob-neighbourhood copy (composer input → targets.backdrop), see renderLayers. */
+  private readonly regionScene = new THREE.Scene();
+  private readonly regionSrc = { value: null as THREE.Texture | null };
+  private readonly regionOffset = { value: new THREE.Vector2() };
 
   constructor(readonly container: HTMLElement) {}
 
@@ -157,22 +161,21 @@ export class EclipseApp {
     };
     const bg = new THREE.WebGLRenderTarget(1, 1, { ...rtOpts, depthBuffer: true });
     bg.texture.name = 'eclipse.bg';
-    const backdrop = new THREE.WebGLRenderTarget(1, 1, { ...rtOpts, depthBuffer: true });
+    // The knob's neighbourhood of what lies under the glass (1:1 with the drawing buffer), for the glass to refract.
+    const backdrop = new THREE.WebGLRenderTarget(1, 1, { ...rtOpts });
     backdrop.texture.name = 'eclipse.backdrop';
 
     const uniforms = createSharedUniforms();
     uniforms.tBackground.value = bg.texture;
     uniforms.tBackdrop.value = backdrop.texture;
 
-    // Each layer starts from a copy of the layer below it.
-    const underlayBackdrop = fullscreenMesh(createCopyMaterial(uniforms.tBackground));
+    // The backdrop starts from a sharp upsample of the (possibly reduced-resolution) bg layer; the glass is drawn
+    // straight over the backdrop (it refracts the knob-neighbourhood copy in targets.backdrop).
+    const underlayBackdrop = fullscreenMesh(createUpsampleMaterial(uniforms.tBackground, uniforms.uBgResolution, uniforms.uResolution));
     underlayBackdrop.renderOrder = -1000;
     underlayBackdrop.name = 'underlay:bg';
     scenes.backdrop.add(underlayBackdrop);
-    const underlayGlass = fullscreenMesh(createCopyMaterial(uniforms.tBackdrop));
-    underlayGlass.renderOrder = -1000;
-    underlayGlass.name = 'underlay:backdrop';
-    scenes.glass.add(underlayGlass);
+    this.regionScene.add(fullscreenMesh(createRegionCopyMaterial(this.regionSrc, this.regionOffset)));
 
     const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: true }));
     composer.addPass(new LayersPass(this));
@@ -223,6 +226,7 @@ export class EclipseApp {
         const i = composer.passes.indexOf(outputPass);
         composer.insertPass(pass, i < 0 ? composer.passes.length : i);
       },
+      bgBudget: null,
       uniforms,
       state,
       ch: createChannels(),
@@ -268,10 +272,36 @@ export class EclipseApp {
 
     this.exposeHooks();
     await this.loadModules();
+    this.resize(); // modules may have set a bg budget
+    if (!this.capture) this.warmUp();
     this.frame(0, { advance: false });
     this.hooks().ready = true;
     if (!this.capture) this.start();
     return this;
+  }
+
+  /**
+   * Compiles every program the first transition needs before the first visible frame: passes that only run
+   * mid-transition (theme caches, the diamond-ring burst, the page's luminance probe) would otherwise compile on the
+   * first toggle — at its hero moment, a visible hitch on slower GPUs. Renders hidden frames at those poses (dt 0,
+   * still inside the boot task, before anything is painted), then restores the state.
+   */
+  private warmUp(): void {
+    const s = this.ctx.state;
+    const saved: ToggleState = { ...s, pointer: { ...s.pointer } };
+    try {
+      for (const p of [0.51, 0.62]) {
+        this.override = { p };
+        this.frame(0, { advance: false });
+      }
+    } finally {
+      this.override = null;
+      const ptr = s.pointer; // modules may hold this object: restore its fields, not the reference
+      Object.assign(s, saved);
+      s.pointer = ptr;
+      ptr.x = saved.pointer.x;
+      ptr.y = saved.pointer.y;
+    }
   }
 
   /** One simulation + render step. */
@@ -288,6 +318,7 @@ export class EclipseApp {
     if (this.override) this.applyOverride(this.override);
     computeChannels(ctx.state, ctx.ch);
     updateLayout(ctx.layout, ctx.state, ctx.size, ctx.cameras.main, dt);
+    this.placeBackdropRect();
     computeLighting(ctx.ch.theme, ctx.state.pointer, this.clock, ctx.light);
     for (const root of [ctx.roots.backdrop, ctx.roots.glass, ctx.roots.overlay]) {
       root.matrix.copy(ctx.layout.matrix);
@@ -305,7 +336,11 @@ export class EclipseApp {
     }
   }
 
-  /** bg target ← silk; backdrop target ← bg + track/shadows/celestial; out ← backdrop + glass + overlay. */
+  /**
+   * bg target ← bgScreen + bgWorld (silk); out ← sharp upsample of bg + backdrop scene (track, shadows, caustics,
+   * celestial); targets.backdrop ← the knob's neighbourhood of out (1:1, mipmapped); out += glass + overlay.
+   * No full-screen copies and only small mip chains (bg is reduced-resolution, the backdrop copy covers the knob).
+   */
   renderLayers(out: THREE.WebGLRenderTarget): void {
     const { renderer: r, scenes, cameras, targets, ch } = this.ctx;
     this.clearColor.copy(PALETTE.dark.base).lerp(PALETTE.light.base, ch.theme);
@@ -314,16 +349,38 @@ export class EclipseApp {
     r.setRenderTarget(targets.bg);
     r.setClearColor(this.clearColor, 1);
     r.clear(true, true, false);
-    r.render(scenes.bgScreen, cameras.screen);
-    if (scenes.bgWorld.children.length > 0) r.render(scenes.bgWorld, cameras.main);
-    r.setRenderTarget(targets.backdrop);
+    const world = scenes.bgWorld.children.length > 0;
+    if (scenes.bgScreen.children.length > 0 || !world) {
+      // three regenerates a target's mip chain after every render into it: only after the last layer.
+      targets.bg.texture.mipmapsAutoUpdate = !world;
+      r.render(scenes.bgScreen, cameras.screen);
+      targets.bg.texture.mipmapsAutoUpdate = true;
+    }
+    if (world) r.render(scenes.bgWorld, cameras.main);
+    r.setRenderTarget(out);
     r.setClearColor(0x000000, 1);
     r.clear(true, true, false);
     r.render(scenes.backdrop, cameras.main);
+    this.regionSrc.value = out.texture;
+    r.setRenderTarget(targets.backdrop);
+    r.clear(true, false, false);
+    r.render(this.regionScene, cameras.screen);
     r.setRenderTarget(out);
-    r.clear(true, true, false);
     r.render(scenes.glass, cameras.main);
     r.render(scenes.overlay, cameras.main);
+  }
+
+  /** Knob neighbourhood covered by targets.backdrop: centred on the knob, kept inside the drawing buffer. */
+  private placeBackdropRect(): void {
+    const { layout: L, size, targets, uniforms } = this.ctx;
+    const w = targets.backdrop.width;
+    const h = targets.backdrop.height;
+    const bw = Math.max(1, size.pixelWidth);
+    const bh = Math.max(1, size.pixelHeight);
+    const x0 = clamp(Math.round(L.knobPx.x - w / 2), 0, Math.max(0, bw - w));
+    const y0 = clamp(Math.round(L.knobPx.y - h / 2), 0, Math.max(0, bh - h));
+    this.regionOffset.value.set(x0, y0);
+    uniforms.uBackdropRect.value.set(x0 / bw, y0 / bh, w / bw, h / bh);
   }
 
   resize(): void {
@@ -342,9 +399,19 @@ export class EclipseApp {
     s.pixelWidth = buf.x;
     s.pixelHeight = buf.y;
     s.aspect = w / h;
-    const bs = clamp(ctx.quality.bgScale, 0.25, 1);
+    // bg: the quality scale, capped by the background module's pixel budget (silk renders its cloth at a bounded
+    // resolution and core upsamples it sharply under the backdrop).
+    let bs = clamp(ctx.quality.bgScale, 0.25, 1);
+    const budget = ctx.bgBudget ? ctx.bgBudget(ctx.quality, s) : 0;
+    if (budget > 0) bs = Math.min(bs, Math.max(0.2, Math.sqrt(budget / Math.max(1, buf.x * buf.y))));
     ctx.targets.bg.setSize(Math.max(1, Math.round(buf.x * bs)), Math.max(1, Math.round(buf.y * bs)));
-    ctx.targets.backdrop.setSize(buf.x, buf.y);
+    // backdrop: the knob's neighbourhood (toggle units → px at this size): the deformed knob plus what its rim refracts
+    // and its grazing reflections see (≈0.6 units around it), 1:1 with the drawing buffer.
+    const ppu = (trackCssWidth(s) / DIM.trackW) * dpr;
+    const margin = 0.68;
+    const bw = Math.min(buf.x, Math.ceil((DIM.knobW * 1.26 + 2 * margin) * ppu));
+    const bh = Math.min(buf.y, Math.ceil((DIM.knobH * 1.16 + 2 * margin) * ppu));
+    ctx.targets.backdrop.setSize(Math.max(1, bw), Math.max(1, bh));
     ctx.composer.setPixelRatio(dpr);
     ctx.composer.setSize(w, h);
     ctx.cameras.main.aspect = w / h;
@@ -356,6 +423,9 @@ export class EclipseApp {
         this.reportError(m.name, err);
       }
     }
+    // Resizing clears the drawing buffer: redraw now (dt 0) so engines that present the cleared buffer before the
+    // next animation frame (WebKit live resize, iOS rotation) never flash black.
+    if (this.running && this.firstFrameDone) this.frame(0, { advance: false });
   }
 
   pause(reason: string): void {
@@ -402,8 +472,13 @@ export class EclipseApp {
     let names = solo.length
       ? DEFAULT_ORDER.filter((n) => solo.includes(n)).concat(solo.filter((n) => !DEFAULT_ORDER.includes(n)))
       : [...DEFAULT_ORDER];
-    // ?use=silk-b swaps a variant in for its base module (silk-b replaces silk).
+    // ?use=silk-x swaps a registered variant in for its base module (silk-x replaces silk); an unknown one is reported
+    // and the base module stays.
     for (const v of list('use')) {
+      if (!MODULES[v]) {
+        this.reportError(v, new Error(`unknown module variant "${v}" (register it in src/core/modules.ts)`));
+        continue;
+      }
       const base = v.split('-')[0];
       names = names.includes(base) ? names.map((n) => (n === base ? v : n)) : names.includes(v) ? names : [...names, v];
     }

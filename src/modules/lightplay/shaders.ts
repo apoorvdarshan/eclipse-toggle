@@ -108,7 +108,8 @@ varying vec2 vLocal;
 // Same silhouette as the glass: rounded box with the glass' corner scale and its liquid asymmetry warp.
 float sdKnob(vec2 q) {
   vec2 hs = uKnobSize * 0.5;
-  float ty = 1.0 + uLiquid.x * clamp(q.x / hs.x, -1.0, 1.0);
+  float ax = clamp(q.x / hs.x, -1.0, 1.0);
+  float ty = 1.0 + uLiquid.x * ax * (1.5 - 0.5 * ax * ax); // the glass' smooth taper s(u) = u(1.5 − 0.5u²)
   float rc = min(uKnobRadius * uKnobB.w, min(hs.x, hs.y));
   return sdRoundBox(vec2(q.x, q.y / ty), hs, rc);
 }
@@ -219,7 +220,7 @@ void main() {
   float causDim = 1.0 - uCausB.w * tot * hushR;
   vec3 add = causCol * focus * causDim;
   float boost = mix(uCausB.x, uCausB.y, theme) * focus * causDim + uCausB.z * core;
-  add += (uMoonCol * moon * moonFall + uSunCol * sun * fall) * (1.0 - 0.75 * theme) + uFlashCol * (uSpillA.z * uFlare) * flashFall * (1.0 - 0.85 * hushLens);
+  add += (uMoonCol * moon * moonFall + uSunCol * sun * fall) * (1.0 - 0.75 * theme) + uFlashCol * (uSpillA.z * smoothstep(0.3, 1.0, uFlare)) * flashFall * (1.0 - 0.85 * hushLens);
   // The advancing light front grazes the floor as it passes (cool early in the story, warm late — like the silk).
   add += mix(uMoonCol, uSunCol, uTheme) * front * 0.015 * fall;
 

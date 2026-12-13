@@ -86,7 +86,7 @@ const create: ModuleFactory = async (ctx: AppContext): Promise<Module> => {
     uIconScale: { value: 1.07 },
     uStroke: { value: 0.0178 },
     uFocusDark: { value: col(PALETTE.dark.accent) },
-    uFocusLight: { value: new THREE.Color('#94703f') },
+    uFocusLight: { value: new THREE.Color('#3e2b16') },
     uSpill: { value: col(PALETTE.corona) },
     uMotion: { value: 1 },
   };

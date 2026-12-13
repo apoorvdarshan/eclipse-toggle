@@ -64,13 +64,13 @@ if (POSES_SRC.poses?.poses) {
   L.push(`\n(poses from ${POSES_SRC === S ? path.basename(dir) : path.basename(baseDir ?? '')})`);
   /** @type {Record<string, (st: Record<string, number>) => number>} */
   const groups = {
-    'silk (bg pass incl. clear + theme cache)': (st) => sum(st, (k) => /^pass:eclipse\.bg$|^pass:eclipse\.silk\./.test(k)),
-    'core mips (bg + backdrop)': (st) => sum(st, (k) => k.startsWith('mips:')),
-    'backdrop pass (copy + lightplay + track + celestial)': (st) => sum(st, (k) => k === 'pass:eclipse.backdrop'),
-    'out pass (copy + knob glass + overlay)': (st) => sum(st, (k) => k === 'pass:composer.out'),
+    'silk (cloth into the bg layer + drape / occlusion / theme passes)': (st) => sum(st, (k) => /^pass:eclipse\.bg$|^pass:silk\./.test(k)),
+    'core mips (bg + knob neighbourhood)': (st) => sum(st, (k) => k.startsWith('mips:')),
+    'knob-neighbourhood copy (targets.backdrop)': (st) => sum(st, (k) => k === 'pass:eclipse.backdrop'),
+    'composer input (bg upsample + backdrop scene + glass + overlay)': (st) => sum(st, (k) => k === 'pass:composer.out'),
     'post (bloom, burst, theme, final)': (st) => sum(st, (k) => /^pass:eclipse\.post\.|^pass:screen$/.test(k)),
     'page luma probe': (st) => sum(st, (k) => k === 'pass:page.lumaProbe'),
-    other: (st) => sum(st, (k) => !/^pass:eclipse\.bg$|^pass:eclipse\.silk\.|^mips:|^pass:eclipse\.backdrop$|^pass:composer\.out$|^pass:eclipse\.post\.|^pass:screen$|^pass:page\.lumaProbe$|^\(empty\)$/.test(k)),
+    other: (st) => sum(st, (k) => !/^pass:eclipse\.bg$|^pass:silk\.|^mips:|^pass:eclipse\.backdrop$|^pass:composer\.out$|^pass:eclipse\.post\.|^pass:screen$|^pass:page\.lumaProbe$|^\(empty\)$/.test(k)),
   };
   L.push('\n## Isolated stage groups (GPU ms)\n');
   L.push(`| group | ${poses.map((/** @type {any} */ x) => `p ${x.p}`).join(' | ')} |`);
@@ -84,15 +84,14 @@ if (S.experiments) {
   const P = Object.keys(Object.values(S.experiments).find((/** @type {any} */ e) => e.delta)?.delta ?? {});
   /** @type {[string, string, number][]} */
   const rows = [
-    ['silk (whole module)', 'hide bgScreen/silk', 2.5],
+    ['silk (whole module)', 'hide bgWorld/silk.cloth', 2.5],
     ['lightplay: silk shadow', 'hide backdrop/lightplay:silk-shadow', 1],
     ['lightplay: floor', 'hide backdrop/lightplay:floor', 1],
     ['track: floor', 'hide backdrop/track.floor', 1],
     ['track: rim + icons', 'hide backdrop/track.rim', 1],
     ['celestial', 'hide backdrop/celestial.body', 1],
     ['knob glass', 'hide glass/knob.glass', 1],
-    ['core: bg → backdrop copy', 'hide backdrop/underlay:bg', 1],
-    ['core: backdrop → out copy', 'hide glass/underlay:backdrop', 1],
+    ['core: bg upsample under the backdrop', 'hide backdrop/underlay:bg', 1],
     ['core: bg mip chain', 'core: bg mips off', 1],
     ['core: backdrop mip chain', 'core: backdrop mips off', 1],
     ['post: bloom chain', 'post: bloom off', 2],

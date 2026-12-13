@@ -40,8 +40,9 @@ uniform vec3  uRimColor;
 uniform vec3  uAccent;
 uniform vec3  uInk;
 uniform vec3  uGlassTint;
-uniform sampler2D tBackground; // bg layer: silk (+ bgWorld), linear HDR, mipmapped
-uniform sampler2D tBackdrop;   // bg + track + shadows + caustics + celestial (everything under the knob glass), mipmapped
+uniform sampler2D tBackground; // bg layer: silk (+ bgScreen), linear HDR, mipmapped, possibly reduced resolution
+uniform sampler2D tBackdrop;   // everything under the knob glass, around the knob only (1:1, mipmapped): use backdropUv()
+uniform vec4  uBackdropRect;   // screen-uv rect covered by tBackdrop (xy origin, zw size)
 `;
 
 export const GLSL_COMMON = /* glsl */ `
@@ -124,5 +125,7 @@ void themeField(vec2 uv, out float theme, out float front) {
   front = bump(dn, R - soft * 0.5, soft * 0.4) * uEnergy;
 }
 float themeAt(vec2 uv) { float t, f; themeField(uv, t, f); return t; }
+// Screen uv → tBackdrop uv (the backdrop target holds the knob's neighbourhood only, at the same texel density).
+vec2 backdropUv(vec2 uv) { return (uv - uBackdropRect.xy) / uBackdropRect.zw; }
 #endif
 `;

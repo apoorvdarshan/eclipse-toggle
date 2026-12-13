@@ -33,6 +33,8 @@ export interface ChromeOptions {
   mute?: { muted: boolean; onToggle: () => void } | null;
   /** Remember a dismissed hint across visits (off in capture runs, which must not depend on storage). */
   persistHint?: boolean;
+  /** Keyboard-shortcuts switch (D / M on or off; WCAG 2.1.4). */
+  shortcuts?: { enabled: boolean; onToggle: () => void } | null;
 }
 
 const HINT_KEY = 'eclipse-hint-seen';
@@ -103,6 +105,10 @@ function markSVG(id: string): string {
 </svg>`;
 }
 
+function keysSVG(): string {
+  return `<svg class="ec-keys__glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" fill="none"><rect x="5.2" y="6.6" width="13.6" height="10.8" rx="2.6"/><path class="ec-keys__legend" d="M10.4 9.9v4.2h1.1a2.1 2.1 0 0 0 0-4.2z"/><line class="ec-keys__off" x1="4.2" y1="19.2" x2="19.8" y2="4.8"/></g></svg>`;
+}
+
 function soundSVG(): string {
   const bars = BAR_X.map((x, i) => `<line x1="${x}" x2="${x}" y1="${12 - BAR_H[i] / 2}" y2="${12 + BAR_H[i] / 2}"/>`).join('');
   return `<svg class="ec-sound__glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g stroke="currentColor" stroke-width="1.45" stroke-linecap="round" fill="none">${bars}</g></svg>`;
@@ -113,8 +119,14 @@ function soundSVG(): string {
  * Dark/Light status. Each element changes colour when the light front reaches it (CSS custom properties --s / --f).
  */
 export class Chrome {
+  /** Tail layer (tools, hint, status): after the switch in reading / Tab order. */
   readonly root: HTMLDivElement;
+  /** Head layer (the h1 wordmark): before the switch in reading order. */
+  readonly head: HTMLDivElement;
   readonly muteButton: HTMLButtonElement | null;
+  readonly keysButton: HTMLButtonElement | null;
+  private readonly live: HTMLElement;
+  private liveTimer = 0;
   private readonly hint: HTMLElement;
   private readonly hintInner: HTMLElement;
   private readonly items: Item[] = [];
@@ -134,27 +146,44 @@ export class Chrome {
   private hintGone = false;
   private readonly persistHint: boolean;
   private readonly onMuteClick: (() => void) | null = null;
+  private readonly onKeysClick: (() => void) | null = null;
+  private soundItem: Item | null = null;
+  private keysS = -1;
+  private keysF = -1;
 
   constructor(container: HTMLElement, opts: ChromeOptions = {}) {
     const id = `ec-mark-mask-${++uid}`;
+    // Two layers on the same frame: the heading comes before the switch (read first), the controls after it (the
+    // switch stays the first Tab stop).
+    const head = document.createElement('div');
+    head.className = 'ec-chrome ec-chrome--head';
+    head.innerHTML = `
+<header class="ec-top">
+  <h1 class="ec-wordmark ec-item">${markSVG(id)}<span class="ec-wordmark__text">Eclipse</span></h1>
+</header>`;
+    container.insertBefore(head, container.firstChild);
+    this.head = head;
+    const tools = opts.mute || opts.shortcuts;
     const root = document.createElement('div');
     root.className = 'ec-chrome';
     root.innerHTML = `
-<header class="ec-top">
-  <h1 class="ec-wordmark ec-item">${markSVG(id)}<span class="ec-wordmark__text">Eclipse</span></h1>
+${tools ? `<div class="ec-tools">
+  ${opts.shortcuts ? `<button class="ec-keys" type="button" aria-label="Keyboard shortcuts" aria-pressed="true">${keysSVG()}</button>` : ''}
   ${opts.mute ? `<button class="ec-sound ec-item" type="button" aria-label="Mute sound" aria-pressed="false" aria-keyshortcuts="M">${soundSVG()}</button>` : ''}
-</header>
+</div>` : ''}
 <footer class="ec-bottom">
-  <p class="ec-hint ec-item"><span class="ec-hint__inner"><span class="ec-hint__fine">Click, drag, or press <kbd>D</kbd></span><span class="ec-hint__coarse">Tap or drag to switch</span></span></p>
+  <p class="ec-hint ec-item"><span class="ec-hint__inner"><span class="ec-hint__fine">Click, drag, or press <kbd>D</kbd></span><span class="ec-hint__nokeys">Click or drag to switch</span><span class="ec-hint__coarse">Tap or drag to switch</span></span></p>
   <p class="ec-status ec-item" aria-hidden="true"><span class="ec-status__words"><span class="ec-status__word ec-status__word--dark">Dark</span><span class="ec-status__word ec-status__word--light">Light</span></span></p>
-</footer>`;
+</footer>
+<p class="ec-sr" role="status" aria-live="polite"></p>`;
     container.appendChild(root);
     this.root = root;
     const q = <T extends Element>(sel: string): T => {
-      const el = root.querySelector<T>(sel);
+      const el = root.querySelector<T>(sel) ?? head.querySelector<T>(sel);
       if (!el) throw new Error(`[page] chrome element ${sel} missing`);
       return el;
     };
+    this.live = q<HTMLElement>('.ec-sr');
     this.hint = q<HTMLElement>('.ec-hint');
     this.hintInner = q<HTMLElement>('.ec-hint__inner');
     this.occ = q<SVGCircleElement>('.ec-mark__occ');
@@ -162,8 +191,10 @@ export class Chrome {
     this.ring = q<SVGCircleElement>('.ec-mark__ring');
     this.bead = q<SVGCircleElement>('.ec-mark__bead');
     this.rays = q<SVGGElement>('.ec-mark__rays');
-    for (const el of root.querySelectorAll<HTMLElement>('.ec-item')) {
-      this.items.push({ el, u: 0.5, v: 0.5, u0: 0.5, v0: 0.5, u1: 0.5, v1: 0.5, hCss: 12, s: -1, f: -1 });
+    for (const el of [...head.querySelectorAll<HTMLElement>('.ec-item'), ...root.querySelectorAll<HTMLElement>('.ec-item')]) {
+      const it: Item = { el, u: 0.5, v: 0.5, u0: 0.5, v0: 0.5, u1: 0.5, v1: 0.5, hCss: 12, s: -1, f: -1 };
+      this.items.push(it);
+      if (el.classList.contains('ec-sound')) this.soundItem = it;
     }
     this.persistHint = !!opts.persistHint;
     if (this.persistHint && hintSeen()) {
@@ -179,6 +210,34 @@ export class Chrome {
       this.muteButton.addEventListener('click', this.onMuteClick);
       this.setMuted(opts.mute.muted, true);
     }
+    this.keysButton = root.querySelector<HTMLButtonElement>('.ec-keys');
+    if (this.keysButton && opts.shortcuts) {
+      const cb = opts.shortcuts.onToggle;
+      this.onKeysClick = () => cb();
+      this.keysButton.addEventListener('click', this.onKeysClick);
+      this.setShortcuts(opts.shortcuts.enabled);
+    }
+  }
+
+  /** Reflect the keyboard-shortcuts state (button, hint wording). */
+  setShortcuts(enabled: boolean): void {
+    this.hint.classList.toggle('is-nokeys', !enabled);
+    const b = this.keysButton;
+    if (!b) return;
+    b.setAttribute('aria-pressed', String(enabled));
+    b.title = enabled ? 'Keyboard shortcuts on (D, M)' : 'Keyboard shortcuts off';
+    b.classList.toggle('is-off', !enabled);
+  }
+
+  /** Polite screen-reader announcement (theme changes the switch itself does not announce). */
+  announce(text: string): void {
+    const el = this.live;
+    window.clearTimeout(this.liveTimer);
+    el.textContent = '';
+    // a fresh text node after a tick, so repeating the same words is announced again
+    this.liveTimer = window.setTimeout(() => {
+      el.textContent = text;
+    }, 60);
   }
 
   /** Cache element centres in screen uv (call on resize / after fonts load). */
@@ -272,7 +331,9 @@ export class Chrome {
         const cDark = (vd * vd + 0.05) / (Y_DARK_INK + 0.05);
         const x = Math.log(cDark / cLight) - T.inkBias;
         const lum = smoothstep(-T.inkWidth, T.inkWidth, x);
-        const cap = smoothstep(0, 0.2, this.sample.lead);
+        // The satin brightens mostly with the global day ramp (only a share follows the front), so once the day is well
+        // under way the measured background alone decides — the front math only guards the very start.
+        const cap = Math.max(smoothstep(0, 0.2, this.sample.lead), smoothstep(0.05, 0.55, fr.wave));
         const floor = smoothstep(0.975, 1, t);
         sv = Math.max(Math.min(lum, cap), floor);
       }
@@ -285,6 +346,19 @@ export class Chrome {
       if (f !== it.f) {
         it.f = f;
         it.el.style.setProperty('--f', String(f));
+      }
+    }
+    // the keyboard-shortcuts button sits right beside the sound button: same ink
+    const kb = this.keysButton;
+    const si = this.soundItem;
+    if (kb && si) {
+      if (si.s !== this.keysS) {
+        this.keysS = si.s;
+        kb.style.setProperty('--s', String(si.s));
+      }
+      if (si.f !== this.keysF) {
+        this.keysF = si.f;
+        kb.style.setProperty('--f', String(si.f));
       }
     }
   }
@@ -358,6 +432,9 @@ export class Chrome {
 
   dispose(): void {
     if (this.muteButton && this.onMuteClick) this.muteButton.removeEventListener('click', this.onMuteClick);
+    if (this.keysButton && this.onKeysClick) this.keysButton.removeEventListener('click', this.onKeysClick);
+    window.clearTimeout(this.liveTimer);
     this.root.remove();
+    this.head.remove();
   }
 }

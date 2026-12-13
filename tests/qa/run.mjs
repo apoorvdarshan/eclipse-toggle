@@ -4,7 +4,7 @@
  *
  *   node tests/qa/run.mjs                         all checks (≈5 min including the 60 s soak)
  *   QA_ONLY=keyboard,touch node tests/qa/run.mjs  run checks whose name contains any of the substrings
- *   QA_SOAK_S=20     soak length (default 60)      QA_USE=silk-b   run everything with a background variant
+ *   QA_SOAK_S=20     soak length (default 60)      QA_USE=<variant>  run everything with a registered module variant (?use=)
  *   QA_RUN=r2        output folder name            QA_RETRY=0      don't re-run a failing check
  *
  * Outputs .shots/up-qa/<QA_RUN>/{results.json,*.png}; prints the summary JSON; exit 1 if a check still fails after
@@ -1071,6 +1071,7 @@ try {
           backdrop: [ctx.targets.backdrop.width, ctx.targets.backdrop.height],
           composer: [ctx.composer.renderTarget1.width, ctx.composer.renderTarget1.height],
           bgScale: ctx.quality.bgScale,
+          bgBudget: ctx.bgBudget ? ctx.bgBudget(ctx.quality, ctx.size) : 0,
           sw: { x: sw.x, y: sw.y, w: sw.width, h: sw.height },
           track: { ...L },
           gpu: { ...r.info.memory },
@@ -1079,8 +1080,11 @@ try {
     };
     const check = (m, vw, vh, label) => {
       assert(m.canvas[0] === m.buf[0] && m.canvas[1] === m.buf[1], `${label}: canvas = drawing buffer`);
-      assert(m.backdrop[0] === m.buf[0] && m.composer[0] === m.buf[0] && m.composer[1] === m.buf[1], `${label}: backdrop/composer targets follow (${m.backdrop} ${m.composer} vs ${m.buf})`);
-      assert(Math.abs(m.bg[0] - Math.round(m.buf[0] * m.bgScale)) <= 1, `${label}: bg target follows (${m.bg} @${m.bgScale})`);
+      // composer = drawing buffer; backdrop = the knob's neighbourhood (≤ buffer); bg = buffer × min(bgScale, √(budget / px))
+      assert(m.composer[0] === m.buf[0] && m.composer[1] === m.buf[1], `${label}: composer targets follow (${m.composer} vs ${m.buf})`);
+      assert(m.backdrop[0] >= 1 && m.backdrop[0] <= m.buf[0] && m.backdrop[1] <= m.buf[1], `${label}: backdrop (knob neighbourhood) within the buffer (${m.backdrop} vs ${m.buf})`);
+      const bs = Math.min(m.bgScale, m.bgBudget > 0 ? Math.max(0.2, Math.sqrt(m.bgBudget / (m.buf[0] * m.buf[1]))) : 1);
+      assert(Math.abs(m.bg[0] - Math.round(m.buf[0] * bs)) <= 1, `${label}: bg target follows (${m.bg} @${r3(bs)})`);
       assert(m.sw.x <= m.track.x + 0.5 && m.sw.y <= m.track.y + 0.5 && m.sw.x + m.sw.w >= m.track.x + m.track.w - 0.5 && m.sw.y + m.sw.h >= m.track.y + m.track.h - 0.5, `${label}: switch overlay covers the track`);
       const cx = m.track.x + m.track.w / 2;
       const cy = m.track.y + m.track.h / 2;
@@ -1294,25 +1298,54 @@ try {
     }
   });
 
-  await test('variants: ?use=silk-a|silk-b|silk-c load and toggle without errors', async (T) => {
-    const out = {};
-    for (const v of ['silk-a', 'silk-b', 'silk-c']) {
-      const c = await T.ctx();
-      const page = await H.openApp(h, c, { sink: T.sink, query: `use=${v}` });
-      const info = await page.evaluate(() => window.__app.info());
-      assert(info.modules.includes(v) && !info.modules.includes('silk'), `${v} swapped in (${info.modules})`);
-      const g = await H.geometry(page);
-      await page.mouse.click(g.sun.x, g.sun.y);
-      await H.settled(page, 1);
-      await page.mouse.move(5, 5);
-      await H.pointerAway(page);
-      await page.waitForTimeout(300);
-      await T.shot(page, `variant-${v}-light.png`);
-      const img = H.decodeImage(await page.screenshot());
-      out[v] = { modules: info.modules.length, meanLuma: r3(H.meanLuma(img)) };
-      await c.close();
-    }
-    return out;
+  await test('keyboard shortcuts switch (WCAG 2.1.4): off makes D and M inert, persists, back on', async (T) => {
+    const c = await T.ctx();
+    const page = await T.open(c);
+    const keys = page.getByRole('button', { name: 'Keyboard shortcuts' });
+    assert((await keys.count()) === 1, 'one "Keyboard shortcuts" button');
+    assert((await keys.getAttribute('aria-pressed')) === 'true', 'shortcuts on by default');
+    const attrs = () => page.evaluate(() => ({
+      html: document.documentElement.dataset.shortcuts,
+      sw: document.querySelector('[data-eclipse-switch]').getAttribute('aria-keyshortcuts'),
+      mute: document.querySelector('.ec-sound').getAttribute('aria-keyshortcuts'),
+      pressed: document.querySelector('.ec-keys').getAttribute('aria-pressed'),
+      stored: localStorage.getItem('eclipse-shortcuts'),
+      muted: window.__app.ctx.state.muted,
+      live: document.querySelector('.ec-sr')?.textContent ?? null,
+    }));
+    const a0 = await attrs();
+    assert(a0.html === 'on' && a0.sw === 'D' && a0.mute === 'M', `on: attributes (${JSON.stringify(a0)})`);
+    await keys.click();
+    await page.waitForTimeout(150);
+    const a1 = await attrs();
+    assert(a1.html === 'off' && a1.sw === null && a1.mute === null && a1.pressed === 'false' && a1.stored === 'off', `off: attributes + storage (${JSON.stringify(a1)})`);
+    assert(a1.live === 'Keyboard shortcuts off', `announced (${a1.live})`);
+    await H.clearLog(page);
+    await page.keyboard.press('d');
+    await page.keyboard.press('m');
+    await page.waitForTimeout(500);
+    const ev = await H.toggles(page);
+    const a2 = await attrs();
+    assert(ev.length === 0, `D inert while off (${JSON.stringify(ev)})`);
+    assert(a2.muted === a0.muted, 'M inert while off');
+    // the switch itself still works from the keyboard
+    await page.focus('[data-eclipse-switch]');
+    await page.keyboard.press('Space');
+    await H.until(page, () => document.querySelector('[data-eclipse-switch]').getAttribute('aria-checked') === 'false', null, 3000);
+    await page.reload({ waitUntil: 'load' });
+    await H.waitReady(page);
+    const a3 = await attrs();
+    assert(a3.html === 'off' && a3.pressed === 'false', `off persists across reload (${JSON.stringify(a3)})`);
+    await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+    await page.waitForTimeout(150);
+    await H.clearLog(page);
+    await page.locator('body').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('d');
+    await H.until(page, () => document.querySelector('[data-eclipse-switch]').getAttribute('aria-checked') === 'true', null, 3000);
+    const a4 = await attrs();
+    assert(a4.html === 'on' && a4.sw === 'D' && a4.stored === null, `back on (${JSON.stringify(a4)})`);
+    await T.shot(page, 'shortcuts-on.png');
+    return { a0, a1, a3, a4 };
   });
 
   await test('no-WebGL fallback: switch role/name/checked, click + keyboard + D, persistence', async (T) => {

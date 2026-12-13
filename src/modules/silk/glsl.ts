@@ -1,5 +1,5 @@
 /**
- * silk-c GLSL: the analytic drape (shared by the GPU drape pass and the material), the drape pass (height +
+ * silk GLSL: the analytic drape (shared by the GPU drape pass and the material), the drape pass (height +
  * gradient into a half-float target) and the light-occlusion pass (soft heightfield shadows toward the celestial
  * point light and the softboxes + horizon AO).
  *
@@ -113,9 +113,11 @@ void main() {
 `;
 
 /**
- * Pass 2 (low res): soft heightfield occlusion. r: visibility of the celestial point light (ray-marched horizon with a
- * penumbra from the light's size), g: sky openness (8-direction horizon AO), b: visibility toward the key softbox,
- * a: toward the rising sun key.
+ * Pass 2 (low res): soft heightfield occlusion. r: the celestial point light (ray-marched horizon, penumbra from the
+ * light's size), g: sky openness (6-direction horizon AO), b: toward the key softbox, a: toward the rising sun key.
+ * r/b/a hold the shadow *margin* (tanL − max horizon rise) / penumbra, unclamped (±8): it is continuous across the
+ * crests, so the material can interpolate it and threshold per pixel (visibility = clamp(0.5 + m)) — crisp,
+ * anti-aliased shadow edges instead of this low-res grid's stair-steps.
  */
 export const SHADE_FRAG = /* glsl */ `
 precision highp float;
@@ -127,33 +129,32 @@ uniform float uLightSize; // light radius (world)
 uniform vec3 uKeyDirC;    // toward the key softbox (cloth-local unit vector)
 uniform vec3 uSunDirC;    // toward the rising sun key (directional)
 uniform float uAoRadius;  // world units
+uniform vec3 uMarch;      // which shadow marches run (celestial, key softbox, sun key): lights that are off cost nothing
 
 float hAt(vec2 uv) { return texture2D(tDrape, uv).r; }
 
-// Soft visibility along a horizontal direction for a light at elevation tanL (tangent), penumbra pen (tangent units).
+// Shadow margin along a horizontal direction for a light at elevation tanL (tangent), penumbra pen (tangent units):
+// (tanL − the highest horizon rise) / pen. Visibility = clamp(0.5 + margin, 0, 1) (taken per pixel by the material).
 float march(vec2 uv, float h0, vec2 dir, float tanL, float maxD, float pen) {
-  float vis = 1.0;
+  float rise = -1e3;
   vec2 duv = dir / uPlaneW;
   for (int k = 1; k <= 28; k++) {
     float f = float(k) / 28.0;
     float t = maxD * f * f;
-    float hk = hAt(uv + duv * t);
-    float rise = (hk - h0) / t;
-    vis = min(vis, clamp(0.5 + (tanL - rise) / pen, 0.0, 1.0));
+    rise = max(rise, (hAt(uv + duv * t) - h0) / t);
   }
-  return vis;
+  return clamp((tanL - rise) / pen, -8.0, 8.0);
 }
 
 float marchSoft(vec2 uv, float h0, vec2 dir, float tanL, float maxD, float pen) {
-  float vis = 1.0;
+  float rise = -1e3;
   vec2 duv = dir / uPlaneW;
   for (int k = 1; k <= 12; k++) {
     float f = float(k) / 12.0;
     float t = maxD * f * f;
-    float rise = (hAt(uv + duv * t) - h0) / t;
-    vis = min(vis, clamp(0.5 + (tanL - rise) / pen, 0.0, 1.0));
+    rise = max(rise, (hAt(uv + duv * t) - h0) / t);
   }
-  return vis;
+  return clamp((tanL - rise) / pen, -8.0, 8.0);
 }
 
 void main() {
@@ -164,22 +165,24 @@ void main() {
   // celestial point light
   vec3 dL = uLightPos - P;
   float r = length(dL.xy);
-  float vis = 1.0;
-  if (dL.z <= 0.0) {
-    vis = 0.0;
+  float vis = 8.0;
+  if (uMarch.x < 0.5) {
+    vis = 8.0;
+  } else if (dL.z <= 0.0) {
+    vis = -8.0;
   } else if (r > 1e-3) {
     float tanL = dL.z / r;
     float ang = uLightSize / max(length(dL), 1e-3);
-    float pen = max(2.0 * ang * (1.0 + tanL * tanL), 0.12);
+    float pen = max(2.0 * ang * (1.0 + tanL * tanL), 0.16);
     vis = march(uv, h0, dL.xy / r, tanL, min(r, 2.0), pen);
   }
 
   // softboxes (directional, broad penumbra)
   float rk = length(uKeyDirC.xy);
-  float keyVis = rk > 1e-3 ? marchSoft(uv, h0, uKeyDirC.xy / rk, uKeyDirC.z / rk, 1.6, 0.35) : 1.0;
+  float keyVis = rk > 1e-3 ? marchSoft(uv, h0, uKeyDirC.xy / rk, uKeyDirC.z / rk, 1.6, 0.35) : 8.0;
   // rising sun key: long grazing shadows at dawn that shorten as it climbs (sharper penumbra than the softboxes)
   float rs = length(uSunDirC.xy);
-  float sunVis = rs > 1e-3 ? march(uv, h0, uSunDirC.xy / rs, uSunDirC.z / rs, 2.0, 0.26) : 1.0;
+  float sunVis = rs > 1e-3 && uMarch.z > 0.5 ? march(uv, h0, uSunDirC.xy / rs, uSunDirC.z / rs, 2.0, 0.26) : 8.0;
 
   // horizon AO (6 directions x 4 steps), cosine weighted
   float occ = 0.0;
@@ -196,32 +199,5 @@ void main() {
   }
   float ao = 1.0 - occ / 6.0;
   gl_FragColor = vec4(vis, ao * ao, keyVis, sunVis);
-}
-`;
-/** Composite: the reduced-resolution cloth render → bg layer, Catmull-Rom upsample (5 bilinear taps, corners dropped). */
-export const COMPOSITE_FRAG = /* glsl */ `
-precision highp float;
-varying vec2 vUv;
-uniform sampler2D tCloth;
-uniform vec2 uClothSize;
-void main() {
-  vec2 samplePos = vUv * uClothSize;
-  vec2 tc1 = floor(samplePos - 0.5) + 0.5;
-  vec2 f = samplePos - tc1;
-  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
-  vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
-  vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
-  vec2 w3 = f * f * (-0.5 + 0.5 * f);
-  vec2 w12 = w1 + w2;
-  vec2 tc0 = (tc1 - 1.0) / uClothSize;
-  vec2 tc3 = (tc1 + 2.0) / uClothSize;
-  vec2 tc12 = (tc1 + w2 / w12) / uClothSize;
-  vec3 c = texture2D(tCloth, vec2(tc12.x, tc0.y)).rgb * (w12.x * w0.y)
-         + texture2D(tCloth, vec2(tc0.x, tc12.y)).rgb * (w0.x * w12.y)
-         + texture2D(tCloth, vec2(tc12.x, tc12.y)).rgb * (w12.x * w12.y)
-         + texture2D(tCloth, vec2(tc3.x, tc12.y)).rgb * (w3.x * w12.y)
-         + texture2D(tCloth, vec2(tc12.x, tc3.y)).rgb * (w12.x * w3.y);
-  float wsum = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
-  gl_FragColor = vec4(max(c / wsum, 0.0), 1.0);
 }
 `;

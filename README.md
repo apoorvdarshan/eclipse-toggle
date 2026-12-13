@@ -28,7 +28,8 @@ npm run preview   # serve the production build
 | Space / Enter (switch focused) | Toggle |
 | ← / → (switch focused) | Light / dark |
 | D (anywhere outside text fields) | Toggle |
-| M, or the top-right button | Mute / unmute sound |
+| M, or the top-right sound button | Mute / unmute sound |
+| Keycap button (top right, next to sound) | Turn the single-key shortcuts D and M off or on (remembered; WCAG 2.1.4) |
 
 The toggle tilts gently toward the pointer and lifts on hover. `prefers-reduced-motion` gives a short, calm transition;
 the theme follows `prefers-color-scheme` until you choose one.
@@ -42,7 +43,7 @@ the theme follows `prefers-color-scheme` until you choose one.
 | `?stats` | Performance HUD: fps, frame/CPU/GPU ms, DPR, tier, draw calls, triangles, memory |
 | `?q=high\|medium\|low` | Force a quality tier (turns adaptive quality off) |
 | `?nowebgl` | Force the CSS fallback |
-| `?use=silk-a\|silk-b\|silk-c` | Swap a background variant in for `silk` |
+| `?use=<base>-<variant>` | Swap a registered module variant in for its base module (none ship; see `src/core/modules.ts`) |
 
 Capture tooling (deterministic rendering, used by the scripts below):
 
@@ -64,11 +65,12 @@ Vite + strict TypeScript + three r187 (WebGL2), GLSL in template strings, no oth
   `themeField()`, the one radial light front every module uses), layout and projections, palette and lighting, and the
   choreography (`choreo.ts`). Every frame it runs the input modules, derives the channels from progress `p`
   (`theme`, `wave`, `eclipse`, `flare`, `rays`, `stars`, `glow`, `energy`), updates the layout, then runs the
-  visual and output modules and renders the layers: background (silk) → backdrop (track, shadows, caustics, celestial
-  body) → glass knob → post-processing → AgX tone mapping. Everything is linear HDR until the final pass.
+  visual and output modules and renders the layers: background (silk, at a bounded resolution, upsampled sharply) →
+  backdrop (track, shadows, caustics, celestial body) → glass knob (refracting a mipmapped copy of its neighbourhood)
+  → post-processing → AgX tone mapping. Everything is linear HDR until the final pass, with no full-screen copies.
 - **Modules** (`src/modules/<name>/`) plug in through a small factory interface and load dynamically, so one failing
   module never takes the page down: `quality` (tiering, adaptive DPR, idle frame skipping, HUD), `controller` (input,
-  springs, accessible switch, persistence), `silk` (the satin background), `lightplay` (shadows, caustics, light spill),
+  springs, accessible switch, persistence), `silk` (the satin: a physically based three.js cloth lit by softboxes, the celestial light and a rising sun), `lightplay` (shadows, caustics, light spill),
   `track`, `celestial` (moon, eclipse, sun), `knob` (liquid glass), `post` (bloom and finishing), `audio`
   (synthesised Web Audio, triggered by the choreography channels), `page` (typographic chrome, document theme sync,
   no-WebGL fallback) and `debug`.
@@ -83,7 +85,7 @@ Read [docs/BRIEF.md](docs/BRIEF.md) for the art direction, choreography and engi
 The page module keeps the document in step with the toggle: `<html data-theme>` and `color-scheme` follow the
 committed theme, `--eclipse-t` (0 dark … 1 light) and `--eclipse-page-bg` follow the continuous mix, and
 `<meta name="theme-color">` is updated as the light spreads. Choices persist in `localStorage` (`eclipse-theme`,
-`eclipse-muted`, `eclipse-hint-seen`).
+`eclipse-muted`, `eclipse-hint-seen`, `eclipse-shortcuts`).
 
 ## Headless capture
 

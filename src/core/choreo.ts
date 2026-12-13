@@ -364,6 +364,24 @@ export function stepTimeline(st: { p: number; v: number }, target: number, dt: n
 }
 
 /**
+ * The timeline and the knob spring, interleaved per sub-step — exactly what the controller integrates — for drivers
+ * that run without it (core fallback driver, no-WebGL page, offline audio renders). The knob spring chases
+ * knobTarget(p, pVel); reduced motion makes it critically damped.
+ */
+export function stepStory(st: { p: number; v: number; k: number; kv: number }, target: number, dt: number, reduced = false, rush = 0): void {
+  if (!(dt > 0)) return;
+  const n = Math.max(1, Math.ceil(dt / TIMELINE_SUBSTEP));
+  const h = dt / n;
+  const w = TIMING.knobOmega;
+  const z = reduced ? 1 : TIMING.knobZeta;
+  for (let i = 0; i < n; i++) {
+    timelineSubstep(st, target, h, reduced, rush);
+    st.kv += (-2 * z * w * st.kv - w * w * (st.k - knobTarget(st.p, st.v))) * h;
+    st.k += st.kv * h;
+  }
+}
+
+/**
  * Rush to apply after a toggle (0..1): 1 when the user reverses a transition in flight before, during or just after
  * the held window (the way back would replay the held breath they have just seen), else 0. Callers decay it with
  * RUSH_DECAY and pass it to the timeline; a toggle from rest, or late in a transition, gets the full story.

@@ -38,9 +38,10 @@ Per frame (`src/core/app.ts`):
 2. core derives: `ctx.ch = computeChannels(state)`; `ctx.layout` (responsive scale, pointer tilt, liquid knob shape via `knobShape.ts`, screen projections); `ctx.light`; applies `layout.matrix` to `ctx.roots.*`; syncs shared uniforms
 3. visual modules update, then output modules (audio, page, debug)
 4. render:
-   - `targets.bg` ← `scenes.bgScreen` (screen camera; silk) + `scenes.bgWorld` (main camera)
-   - `targets.backdrop` ← copy(bg) + `scenes.backdrop` (main camera): renderOrder **5** lightplay silk-shadow · **10** track floor · **20** lightplay knob shadow/caustics/spill · **30** track rim + inactive icons · **40** celestial body
-   - composer input ← copy(backdrop) + `scenes.glass` (knob at **10**) + `scenes.overlay`
+   - `targets.bg` ← `scenes.bgScreen` (screen camera) + `scenes.bgWorld` (main camera; silk's PBR cloth). Its size is the drawing buffer × min(`quality.bgScale`, √(`ctx.bgBudget` / buffer px)): silk renders at a bounded pixel budget per tier.
+   - composer input ← sharp (Catmull-Rom) upsample of bg + `scenes.backdrop` (main camera): renderOrder **5** lightplay silk-shadow · **10** track floor · **20** lightplay knob shadow/caustics/spill · **30** track rim + inactive icons · **40** celestial body
+   - `targets.backdrop` ← the knob's neighbourhood of that, copied 1:1 (mipmapped); its screen-uv rect is `uBackdropRect` — sample it with `backdropUv(screenUv)`
+   - composer input += `scenes.glass` (knob at **10**, refracts `tBackdrop`) + `scenes.overlay`
    - post passes (`ctx.addPostPass`) → core `OutputPass` (AgX tone map + sRGB) → screen
 - **Colour**: everything is **linear HDR** until the output pass. Do NOT include three's tonemapping/colorspace chunks in custom shaders. `PALETTE` colours (`src/core/palette.ts`) are already linear. Highlights may exceed 1.0 (bloom threshold ≈1).
 - **Toggle-local space**: origin at the track centre, x right, y up. Track 4.0 × 1.72 (radius 0.86). Knob rest 1.94 × 1.48 (corner r 0.62). Knob centre x = +0.91 (dark/right) … −0.91 (light/left). Current deformed knob: `uKnobCenter`, `uKnobSize`, `uKnobRadius`. Put toggle-space meshes under `ctx.roots.backdrop|glass|overlay` (core applies scale/tilt/lift). Build PlaneGeometry in local units and pass `position.xy` to the fragment shader as local coordinates.

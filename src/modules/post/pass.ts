@@ -498,7 +498,9 @@ export class EclipsePostPass extends Pass {
     const gg = s.glare * this.glareEnv * calm;
     fu.uGlareColor.value.set(this.streakTint.r * gg, this.streakTint.g * gg, this.streakTint.b * gg);
     fu.uGlareShape.value.set(Math.max(0.5, s.glareCorePx * resScale), Math.max(1, s.glareHaloPx * resScale), s.glareShafts);
-    fu.uCAPx.value = this.ctx.quality.tier === 'low' ? 0 : (s.ca + s.caFlare * ch.flare * (calm - 0.5) * 2) * resScale;
+    // (≤ 0.6 px on dense screens: small bright features near the corners must never grow colour fringes)
+    const caPx = (s.ca + s.caFlare * ch.flare * (calm - 0.5) * 2) * resScale;
+    fu.uCAPx.value = this.ctx.quality.tier === 'low' ? 0 : f.size.dpr >= 2 ? Math.min(caPx, 0.6) : caPx;
     fu.uVignette.value.set(s.vignetteDark, s.vignetteLight);
     // Honour the shared exposure hooks (core Lighting.exposure and renderer.toneMappingExposure, both 1 by default).
     const ex = f.light.exposure * this.ctx.renderer.toneMappingExposure;

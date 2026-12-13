@@ -7,7 +7,10 @@ import { FOLD_FIELD, FOLD_UNIFORMS } from './glsl';
  * - normals from the GPU drape texture (B-spline sampled → C2-smooth highlights), displacement from the same texture;
  *   specular anti-aliasing from the normal's screen derivatives;
  * - two specular lobes: a broad warm base (champagne at night → pearl by day) and a crisp clearcoat "core" evaluated
- *   on the drape normal — only for the key softbox and the bead/sun (LTC cost);
+ *   on the drape normal — for the key softbox (LTC cost); the knob light gets it only by look.knobCoat (0: its small
+ *   source would turn into a round hot spot), its base lobe being fold-aligned anisotropic instead;
+ * - shadow margins from the occlusion pass thresholded per pixel (crisp, anti-aliased edges) and a softened terminator
+ *   for the punctual lights (a very bright light grazing a steep fold must not alias);
  * - one ivory satin, lit two ways: the night lights (softboxes, moon, bead) only reflect — black silk with luminous
  *   bands — while the sun, the sky and the day softboxes also light it diffusely, so day arrives as light;
  * - a fold-aligned anisotropic GGX lobe for the celestial point light (its reflection streaks along the threads);
@@ -117,6 +120,13 @@ const FRAG_PROLOGUE = /* glsl */ `
 silkW = texture2D(silkTheme, gl_FragCoord.xy / silkBgRes).r;
 silkA = silkBSpline(silkDrape, vSilkUv, silkDrapeSize);
 silkOcc = silkBSpline(silkShade, vSilkUv, silkShadeSize);
+// shadow margins → visibility, thresholded per pixel (anti-aliased at this resolution)
+{
+  vec3 silkM = silkOcc.rba;
+  vec3 silkMw = max(fwidth(silkM) * 2.5, vec3(1.0)); // ≥ 2.5 px wide: stays smooth after the bg upsample
+  silkM = clamp(0.5 + silkM / silkMw, 0.0, 1.0);
+  silkOcc.rba = silkM;
+}
 silkD = mix(silkLightK2.x, silkW * silkW, silkLightK2.y);
 `;
 
@@ -177,20 +187,20 @@ if (silkSky.w > 0.5) {
 function patchLightsBegin(): string {
   let s = THREE.ShaderChunk.lights_fragment_begin;
   const dirInfo = 'getDirectionalLightInfo( directionalLight, directLight );';
-  if (!s.includes(dirInfo)) throw new Error('silk-c: unexpected directional light chunk');
-  s = s.replace(dirInfo, `${dirInfo}\n\t\tdirectLight.color *= mix(1.0, silkOcc.a, silkSky.y);\n\t\tsilkPunctualDiff = 1.0;\n\t\tsilkPunctualCoat = 1.0;\n\t\tsilkAnisoOn = false;`);
+  if (!s.includes(dirInfo)) throw new Error('silk: unexpected directional light chunk');
+  s = s.replace(dirInfo, `${dirInfo}\n\t\tdirectLight.color *= mix(1.0, silkOcc.a, silkSky.y) * smoothstep(0.0, 0.3, dot(geometryNormal, directLight.direction));\n\t\tsilkPunctualDiff = 1.0;\n\t\tsilkPunctualCoat = 1.0;\n\t\tsilkAnisoOn = false;`);
   // punctual lights that are off (the sun key at night, the knob light by day) cost nothing
   const reDirect = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
-  if (!s.includes(reDirect)) throw new Error('silk-c: unexpected RE_Direct call');
+  if (!s.includes(reDirect)) throw new Error('silk: unexpected RE_Direct call');
   s = s.split(reDirect).join(`if ( directLight.color.r + directLight.color.g + directLight.color.b > 1e-5 ) ${reDirect}`);
   const point = 'getPointLightInfo( pointLight, geometryPosition, directLight );';
   const rect = 'rectAreaLight = rectAreaLights[ i ];';
   const rectCall = 'RE_Direct_RectArea( rectAreaLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
-  if (!s.includes(rectCall)) throw new Error('silk-c: unexpected rect-area call');
+  if (!s.includes(rectCall)) throw new Error('silk: unexpected rect-area call');
   // softboxes that are off at this pixel (night top light, unlit day side…) cost nothing
   s = s.replace(rectCall, `if ( rectAreaLight.color.r + rectAreaLight.color.g + rectAreaLight.color.b > 1e-4 ) ${rectCall}`);
-  if (!s.includes(point) || !s.includes(rect)) throw new Error('silk-c: unexpected lights_fragment_begin chunk');
-  s = s.replace(point, `${point}\n\t\tdirectLight.color *= mix(1.0, silkOcc.r, silkSky.y);\n\t\tsilkPunctualDiff = silkLightK.x;\n\t\tsilkPunctualCoat = silkLightK.w;\n\t\tsilkAnisoOn = true;`);
+  if (!s.includes(point) || !s.includes(rect)) throw new Error('silk: unexpected lights_fragment_begin chunk');
+  s = s.replace(point, `${point}\n\t\tdirectLight.color *= mix(1.0, silkOcc.r, silkSky.y) * smoothstep(0.0, 0.3, dot(geometryNormal, directLight.direction));\n\t\tsilkPunctualDiff = silkLightK.x;\n\t\tsilkPunctualCoat = silkLightK.w;\n\t\tsilkAnisoOn = true;`);
   s = s.replace(rect, `${rect}\n\t\trectAreaLight.color = mix( silkRectN[ i ], silkRectD[ i ], silkD ) * silkRectOcc[ i ];\n\t\tsilkRectDiffC = silkRectDiff[ i ] * ( silkD * silkLightK.z * silkRectOcc[ i ] );\n\t\tsilkRectCoat = UNROLLED_LOOP_INDEX == 0;`);
   const pre = /* glsl */ `
 float silkRectOcc[ ${NUM_RECTS} ];
@@ -233,7 +243,7 @@ function patchPhysicalPars(): string {
   let s = THREE.ShaderChunk.lights_physical_pars_fragment;
   const rectDiffuse = 'reflectedLight.directDiffuse += lightColor * material.diffuseContribution * LTC_Evaluate( normal, viewDir, position, mat3( 1.0 ), rectCoords );';
   const punctualDiffuse = 'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );';
-  if (!s.includes(rectDiffuse) || !s.includes(punctualDiffuse)) throw new Error('silk-c: unexpected lights_physical_pars_fragment chunk');
+  if (!s.includes(rectDiffuse) || !s.includes(punctualDiffuse)) throw new Error('silk: unexpected lights_physical_pars_fragment chunk');
   // Diffuse from a distant strip: form factor ≈ (area · cosθ_light / d²) · cosθ_surface / π (the LTC integral would
   // cost as much as the reflection itself; the strips are far and narrow, so the point approximation is exact enough).
   s = s.replace(
@@ -250,24 +260,24 @@ function patchPhysicalPars(): string {
   // (three's build collapses blank lines in chunks: match whitespace loosely)
   const coatOpen = /#ifdef USE_CLEARCOAT\s*vec3 Ncc = geometryClearcoatNormal;/;
   const coatClose = /(clearcoatSpecularDirect \+= lightColor \* fresnelClearcoat \* LTC_Evaluate\( Ncc, viewDir, position, mInvClearcoat, rectCoords \);)\s*#endif/;
-  if (!coatOpen.test(s) || !coatClose.test(s)) throw new Error('silk-c: unexpected rect-area clearcoat block');
+  if (!coatOpen.test(s) || !coatClose.test(s)) throw new Error('silk: unexpected rect-area clearcoat block');
   s = s.replace(coatOpen, '#ifdef USE_CLEARCOAT\n\t\tif ( silkRectCoat ) {\n\t\t\tvec3 Ncc = geometryClearcoatNormal;');
   s = s.replace(coatClose, '$1\n\t\t}\n\t\t#endif');
   s = s.replace(punctualDiffuse, 'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F ) * silkPunctualDiff;');
   const directFn = 'void RE_Direct_Physical(';
   const punctualSpec = 'vec3 specularBRDF = BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );';
-  if (!s.includes(directFn) || !s.includes(punctualSpec)) throw new Error('silk-c: unexpected RE_Direct_Physical');
+  if (!s.includes(directFn) || !s.includes(punctualSpec)) throw new Error('silk: unexpected RE_Direct_Physical');
   s = s.replace(directFn, `${SILK_ANISO_BRDF}\n${directFn}`);
   s = s.replace(punctualSpec, 'vec3 specularBRDF = silkAnisoOn ? silkBRDF_Aniso( directLight.direction, geometryViewDir, geometryNormal, material ) : BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );');
   const ccPunctual = 'clearcoatSpecularDirect += ccIrradiance * BRDF_GGX_Clearcoat( directLight.direction, geometryViewDir, geometryClearcoatNormal, material );';
-  if (!s.includes(ccPunctual)) throw new Error('silk-c: unexpected punctual clearcoat line');
+  if (!s.includes(ccPunctual)) throw new Error('silk: unexpected punctual clearcoat line');
   s = s.replace(ccPunctual, 'clearcoatSpecularDirect += ccIrradiance * BRDF_GGX_Clearcoat( directLight.direction, geometryViewDir, geometryClearcoatNormal, material ) * silkPunctualCoat;');
-  if (!s.includes('* silkPunctualDiff;')) throw new Error('silk-c: punctual diffuse patch failed');
+  if (!s.includes('* silkPunctualDiff;')) throw new Error('silk: punctual diffuse patch failed');
   return s;
 }
 
 function replaceOnce(src: string, find: string, repl: string): string {
-  if (!src.includes(find)) throw new Error(`silk-c: shader patch target not found: ${find}`);
+  if (!src.includes(find)) throw new Error(`silk: shader patch target not found: ${find}`);
   return src.replace(find, repl);
 }
 
@@ -282,7 +292,7 @@ export interface SilkFeatures {
 
 export function createSilkMaterial(u: SilkUniforms, drape: THREE.Texture, feat: SilkFeatures): THREE.MeshPhysicalMaterial {
   const material = new THREE.MeshPhysicalMaterial({
-    name: 'silk-c.satin',
+    name: 'silk.satin',
     color: 0xffffff,
     roughness: 0.38,
     metalness: 0,
@@ -319,6 +329,6 @@ export function createSilkMaterial(u: SilkUniforms, drape: THREE.Texture, feat: 
     f = replaceOnce(f, '#include <opaque_fragment>', FRAG_OUT);
     shader.fragmentShader = f;
   };
-  material.customProgramCacheKey = () => `silk-c.satin.v8.${+feat.coat}${+feat.sheen}${+feat.aniso}`;
+  material.customProgramCacheKey = () => `silk.satin.v1.${+feat.coat}${+feat.sheen}${+feat.aniso}`;
   return material;
 }

@@ -120,7 +120,8 @@ try {
   check('plot drag scrubs p', Math.abs(held.p - 0.47) < 0.01, JSON.stringify(held));
   await sleep(500);
   const held2 = await st();
-  check('scrub pose is held', Math.abs(held2.p - 0.47) < 0.01 && held2.flare > 0.9, JSON.stringify(held2));
+  // held: p and the knob stay put (the pose is the full ring, just before Baily's beads)
+  check('scrub pose is held', Math.abs(held2.p - 0.47) < 0.01 && Math.abs(held2.knob - held.knob) < 0.01, JSON.stringify({ held, held2 }));
   const holdBox = await page.locator('.eclipse-debug .lil-controller', { hasText: 'hold pose' }).locator('input').isChecked();
   check('hold checkbox reflects the hold', holdBox === true);
   await page.screenshot({ path: path.join(outDir, '03-scrub-0.47.png') });
@@ -188,7 +189,7 @@ try {
     /* invalid */
   }
   check('copy settings → valid JSON on the clipboard', snap && typeof snap === 'object', clip.slice(0, 120));
-  check('snapshot includes choreography', snap && snap['choreo/timing'] && typeof snap['choreo/timing']['p spring ω'] === 'number', snap ? Object.keys(snap).join(',') : '');
+  check('snapshot includes choreography', snap && snap['choreo/timing'] && typeof snap['choreo/timing']['knob ω'] === 'number' && snap['choreo/pace'], snap ? Object.keys(snap).join(',') : '');
   const roundTrip = await page.evaluate((s) => {
     const t = window.__app.ctx.tweaks;
     const before = t.snapshot();

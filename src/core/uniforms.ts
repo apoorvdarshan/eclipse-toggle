@@ -43,6 +43,8 @@ export function createSharedUniforms() {
     uGlassTint: { value: new THREE.Color() },
     tBackground: { value: null as THREE.Texture | null },
     tBackdrop: { value: null as THREE.Texture | null },
+    /** Screen-uv rect covered by tBackdrop (xy origin, zw size; origin bottom-left). Core updates it every frame. */
+    uBackdropRect: { value: new THREE.Vector4(0, 0, 1, 1) },
   };
 }
 

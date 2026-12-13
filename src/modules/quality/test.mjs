@@ -410,7 +410,9 @@ async function liveResizeAndContext() {
   out.afterResize = { memory: m1, size, emits: s1.emits - emits0, capAt5k };
   check('live: 5K-class viewport (2560×1440 @2) starts at the pixel-budget DPR', capAt5k && capAt5k.cap === 1.5, capAt5k);
   check('live: back to 1280×800 → full DPR again', s1.quality.dpr === 2 && size.pixelWidth === 2560 && size.pixelHeight === 1600, `dpr ${s1.quality.dpr}, buffer ${size.pixelWidth}×${size.pixelHeight}`);
-  check(`live: ${n} resizes → GPU resources flat`, m1.textures === m0.textures && m1.geometries === m0.geometries && m1.programs === m0.programs, `textures ${m0.textures}→${m1.textures}, geometries ${m0.geometries}→${m1.geometries}, programs ${m0.programs}→${m1.programs}`);
+  // (no growth: render targets re-created by a resize are only allocated again when first used — e.g. the post
+  // passes that run mid-transition, which the boot warm-up had initialised — so the count may drop)
+  check(`live: ${n} resizes → GPU resources flat`, m1.textures <= m0.textures && m1.geometries === m0.geometries && m1.programs === m0.programs, `textures ${m0.textures}→${m1.textures}, geometries ${m0.geometries}→${m1.geometries}, programs ${m0.programs}→${m1.programs}`);
   check(`live: ${n} resizes → JS heap flat`, m0.heapMB < 0 || m1.heapMB - m0.heapMB < 4, `heap ${m0.heapMB} → ${m1.heapMB} MB`);
   check('live: quality re-evaluated per resize without runaway emits', s1.emits - emits0 <= n * 2, `${s1.emits - emits0} 'quality' emits for ${n} resizes`);
 

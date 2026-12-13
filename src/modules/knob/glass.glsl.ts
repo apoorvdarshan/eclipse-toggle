@@ -5,7 +5,7 @@ import { GLSL_COMMON, GLSL_SHARED_UNIFORMS } from '../../core/glsl/common';
  *   rounded box (uKnobSize / uKnobRadius, optional G2 superellipse corners, smooth liquid asymmetry uTaper)
  *   → bullnose rim (quarter-round of width W) over a gently domed elliptic face → surface normal
  *   → tilt-aware view / light vectors in toggle space (highlights slide when the toggle tilts under the pointer)
- *   → refraction of tBackdrop: clear centre with slight magnification, the surroundings bent and compressed into
+ *   → refraction of tBackdrop (the knob's neighbourhood, sampled through backdropUv): clear centre with slight magnification, the surroundings bent and compressed into
  *     the rim (outward), soft-focused toward the silhouette, spectral dispersion only inside the rim
  *   → Beer–Lambert absorption (smoky crystal in the dark, clear in the light), a soft darker mid-bevel ring
  *   → Fresnel reflection of a product-photography studio (black void / white cyc with flags, key softbox top-left,
@@ -189,13 +189,13 @@ void main() {
   vec3 refr;
   float disp = uDispersion * smoothstep(0.05, 0.5, rim) * (1.0 - smoothstep(0.7, 0.95, rim));
   if (disp > 0.003) {
-    refr  = textureLod(tBackdrop, baseUv + rimUv * (1.0 - disp), lod).rgb * SPEC0;
-    refr += textureLod(tBackdrop, baseUv + rimUv * (1.0 - 0.5 * disp), lod).rgb * SPEC1;
-    refr += textureLod(tBackdrop, baseUv + rimUv, lod).rgb * SPEC2;
-    refr += textureLod(tBackdrop, baseUv + rimUv * (1.0 + 0.5 * disp), lod).rgb * SPEC3;
-    refr += textureLod(tBackdrop, baseUv + rimUv * (1.0 + disp), lod).rgb * SPEC4;
+    refr  = textureLod(tBackdrop, backdropUv(baseUv + rimUv * (1.0 - disp)), lod).rgb * SPEC0;
+    refr += textureLod(tBackdrop, backdropUv(baseUv + rimUv * (1.0 - 0.5 * disp)), lod).rgb * SPEC1;
+    refr += textureLod(tBackdrop, backdropUv(baseUv + rimUv), lod).rgb * SPEC2;
+    refr += textureLod(tBackdrop, backdropUv(baseUv + rimUv * (1.0 + 0.5 * disp)), lod).rgb * SPEC3;
+    refr += textureLod(tBackdrop, backdropUv(baseUv + rimUv * (1.0 + disp)), lod).rgb * SPEC4;
   } else {
-    refr = textureLod(tBackdrop, baseUv + rimUv, lod).rgb;
+    refr = textureLod(tBackdrop, backdropUv(baseUv + rimUv), lod).rgb;
   }
 
   // ---------- medium ----------
@@ -221,7 +221,7 @@ void main() {
   float graze = smoothstep(0.55, -0.25, R.z);
   vec3 refl = env * F * uReflect;
   if (graze > 0.001) {
-    vec3 around = textureLod(tBackdrop, uv + g * (0.16 + 0.30 * rim) * toUv, 4.2).rgb;
+    vec3 around = textureLod(tBackdrop, backdropUv(uv + g * (0.16 + 0.30 * rim) * toUv), 4.2).rgb;
     float Fr = mix(F, 0.35 + 0.65 * F, graze);
     refl += around * graze * Fr * mix(0.65, 0.35, th) * (1.0 - smoothstep(0.25, 0.75, tt)) * uReflect;
   }

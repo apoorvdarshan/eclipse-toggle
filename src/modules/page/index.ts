@@ -2,10 +2,13 @@ import type { FrameInfo, ModuleFactory, Theme } from '../../core/types';
 import { Chrome, CHROME_TUNING, type ChromeFrame } from './chrome';
 import { DocumentTheme } from './docTheme';
 import { LumaProbe, PROBE_MAX } from './lumaProbe';
+import { applyShortcuts, readShortcutsEnabled, shortcutsEnabled, writeShortcutsEnabled } from './shortcuts';
 
 const MUTE_KEY = 'eclipse-muted';
 /** Toggle sources that count as a first interaction (hides the hint). 'capture' only fires in capture runs. */
 const INTERACTION_SOURCES = new Set(['pointer', 'keyboard', 'drag', 'shortcut', 'capture']);
+/** Theme changes announced through the live region (the focused switch announces its own clicks / key presses). */
+const ANNOUNCE_SOURCES = new Set(['shortcut', 'drag', 'system', 'storage']);
 
 function readMuted(): boolean {
   try {
@@ -49,7 +52,23 @@ const create: ModuleFactory = (ctx) => {
     ctx.events.emit('mute', { muted });
   };
 
-  const chrome = new Chrome(container, { mute: { muted: shownMuted, onToggle: () => setMuted(!state.muted) }, persistHint: !ctx.capture });
+  // Single-key shortcuts (D / M) can be switched off (WCAG 2.1.4); the choice persists outside captures.
+  let keysOn = readShortcutsEnabled(!ctx.capture);
+  applyShortcuts(keysOn);
+  const setKeys = (on: boolean): void => {
+    keysOn = on;
+    applyShortcuts(on);
+    chrome.setShortcuts(on);
+    if (!ctx.capture) writeShortcutsEnabled(on);
+    chrome.announce(on ? 'Keyboard shortcuts on' : 'Keyboard shortcuts off');
+  };
+
+  const chrome = new Chrome(container, {
+    mute: { muted: shownMuted, onToggle: () => setMuted(!state.muted) },
+    shortcuts: { enabled: keysOn, onToggle: () => setKeys(!keysOn) },
+    persistHint: !ctx.capture,
+  });
+  applyShortcuts(keysOn); // the sound button exists now: sync its aria-keyshortcuts too
 
   let live = false;
   const goLive = (): void => {
@@ -61,8 +80,9 @@ const create: ModuleFactory = (ctx) => {
   let lastTime = 0;
   const offs: Array<() => void> = [
     ctx.events.on('firstframe', goLive),
-    ctx.events.on('toggle', ({ source }) => {
+    ctx.events.on('toggle', ({ source, target }) => {
       if (INTERACTION_SOURCES.has(source) && (source !== 'capture' || ctx.capture)) chrome.dismissHint(lastTime);
+      if (ANNOUNCE_SOURCES.has(source)) chrome.announce(target === 1 ? 'Light mode' : 'Dark mode');
     }),
     ctx.events.on('mute', ({ muted }) => {
       state.muted = muted;
@@ -78,7 +98,7 @@ const create: ModuleFactory = (ctx) => {
 
   const onKey = (e: KeyboardEvent): void => {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
-    if ((e.key === 'm' || e.key === 'M') && !isEditable(e.target)) setMuted(!state.muted);
+    if ((e.key === 'm' || e.key === 'M') && shortcutsEnabled() && !isEditable(e.target)) setMuted(!state.muted);
   };
   window.addEventListener('keydown', onKey);
 
@@ -107,7 +127,11 @@ const create: ModuleFactory = (ctx) => {
     for (let i = 0; i < n; i++) {
       const b = chrome.itemBox(i);
       if (!b) continue;
-      probe.setRect(i, { u0: b.u0, v0: b.v0, u1: b.u1, v1: b.v1, lod: Math.log2(Math.max(2, b.hCss * 2.2 * bgPxPerCss)) });
+      // small glyph buttons: judge the satin right behind the glyph (the button box reaches past it into neighbouring folds)
+      const wCss = (b.u1 - b.u0) * ctx.size.width;
+      const k = wCss < 48 ? 0.25 : 0;
+      const du = (b.u1 - b.u0) * k;
+      probe.setRect(i, { u0: b.u0 + du, v0: b.v0, u1: b.u1 - du, v1: b.v1, lod: Math.log2(Math.max(2, b.hCss * (k ? 1.4 : 2.2) * bgPxPerCss)) });
     }
   };
   if (ctx.capture || ctx.debug) (window as unknown as { __pageProbe?: LumaProbe | null }).__pageProbe = probe;

@@ -8,3 +8,14 @@
 - Canvas fades in on the first rendered frame (`ctx.events.on('firstframe', …)`); no spinner. Respect safe areas and mobile.
 ## Verify
 `node scripts/shot.mjs --out .shots/page/rN --solo silk,page --p 0,0.5,1 --sheet`; fallback `--query nowebgl=1 --p 0,1`; mobile `--size 390x844 --dpr 3`.
+
+## Accessibility additions (final integration)
+- Reading order: the chrome renders in two layers — the `h1` wordmark is inserted before the switch, the tools (keyboard
+  shortcuts, sound) and the footer after it — so screen readers hear the title first while the switch stays the first
+  Tab stop.
+- Keyboard-shortcuts switch (`.ec-keys`, next to the sound button; hidden on coarse pointers): turns the single-key
+  shortcuts D and M off or on (WCAG 2.1.4). The state persists in `localStorage['eclipse-shortcuts']` (outside captures)
+  and is published on `<html data-shortcuts="on|off">`; every key handler (controller, page, no-WebGL fallback) honours it
+  and the controls' `aria-keyshortcuts` follow it (`src/modules/page/shortcuts.ts`).
+- A visually hidden polite live region announces theme changes the focused switch does not announce itself (D shortcut,
+  drag, system or other-tab changes) and the shortcuts switch.

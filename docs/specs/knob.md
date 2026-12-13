@@ -1,5 +1,5 @@
 # Module: knob — liquid glass
-**Own:** `src/modules/knob/**` and `src/core/knobShape.ts` (keep its signature `updateKnobShape(L: Layout, s: ToggleState, dt: number): void`; you own the internals). Add the glass knob to `ctx.roots.glass` (renderOrder 10). It refracts `tBackdrop` (silk + track + shadows + caustics + celestial body), so everything under it appears inside the lens.
+**Own:** `src/modules/knob/**` and `src/core/knobShape.ts` (keep its signature `updateKnobShape(L: Layout, s: ToggleState, dt: number): void`; you own the internals). Add the glass knob to `ctx.roots.glass` (renderOrder 10). It refracts `tBackdrop` (silk + track + shadows + caustics + celestial body, the knob's neighbourhood only — sample it through `backdropUv(screenUv)`), so everything under it appears inside the lens.
 
 ## Look
 - A thick, flawless lens of liquid glass shaped like a superellipse capsule (rest 1.94 × 1.48, corner r 0.62; live `uKnobSize`/`uKnobRadius`/`uKnobCenter`).
@@ -9,5 +9,5 @@
 - Hover: lift (layout does z) + highlight follows the pointer slightly; press: deeper squash.
 
 ## Technique (recommended)
-Quad in toggle-local space larger than the knob. 2.5D height-field lens: `d = sdRoundBox(local - uKnobCenter, uKnobSize*0.5, uKnobRadius)`; flat-centre profile with circular/quartic rim falloff; normal from SDF gradient + slope; refraction = screen-space offset (px via `uPxPerUnit`) sampling `tBackdrop` at `gl_FragCoord.xy/uResolution + offset/uResolution`; dispersion via per-channel/spectral offsets; output full radiance with coverage alpha (HDR glints >1 allowed). Perfect AA. < 1 ms.
+Quad in toggle-local space larger than the knob. 2.5D height-field lens: `d = sdRoundBox(local - uKnobCenter, uKnobSize*0.5, uKnobRadius)`; flat-centre profile with circular/quartic rim falloff; normal from SDF gradient + slope; refraction = screen-space offset (px via `uPxPerUnit`) sampling `tBackdrop` at `backdropUv(gl_FragCoord.xy/uResolution + offset/uResolution)`; dispersion via per-channel/spectral offsets; output full radiance with coverage alpha (HDR glints >1 allowed). Perfect AA. < 1 ms.
 Verify: `node scripts/shot.mjs --out .shots/knob/rN --solo silk,track,knob --p 0,0.2,0.35,0.5,0.65,1 --sheet` (celestial isn't there yet — judge magnification via the track icons/silk) and `--video 6` for stretch/wobble (the core fallback driver toggles at 1 s and 3.5 s). Track may still be a stub early on; then judge on the silk.

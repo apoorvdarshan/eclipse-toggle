@@ -4,7 +4,7 @@
  *
  *   node tests/perf/run.mjs --suite all --out .shots/up-perf/r1
  *   node tests/perf/run.mjs --suite poses,sweep --frames 90
- *   node tests/perf/run.mjs --suite variants --variants silk-a,silk-b,silk-c
+ *   node tests/perf/run.mjs --suite silkfeatures --pair-poses 0,0.6,1
  *
  * Writes <out>/<suite>.json, <out>/report.json and <out>/report.md (also printed). Exit 1 on page errors / fatal.
  * See tests/perf/README.md for the method and its caveats.
@@ -38,7 +38,7 @@ const USAGE = `node tests/perf/run.mjs [options]
   --poses LIST        poses for the poses suite (default 0,0.1,0.25,0.4,0.45,0.47,0.5,0.55,0.6,0.7,0.8,0.9,1)
   --pair-poses LIST   poses for paired A/B suites (default 0,0.47,0.7,1)
   --modules LIST      modules for the modules suite (default: every loaded module)
-  --variants LIST     background variants (default silk-a,silk-b,silk-c)
+  --variants LIST     registered module variants to compare against their base (?use=; none ship by default)
   --experiments LIST  substring filter for experiment names
   --live-frames 300   frames per live phase   --unthrottled  also run live with vsync / frame-rate limit off
                       (diagnostic only: headless Chrome then fires rAF without presenting)
@@ -89,7 +89,7 @@ const QUIET_WAIT = Number(args['quiet-wait'] ?? 240) * 1000;
 const list = (/** @type {unknown} */ v, /** @type {string} */ d) => String(v ?? d).split(',').map((s) => s.trim()).filter(Boolean);
 const POSES = list(args.poses, '0,0.1,0.25,0.4,0.45,0.47,0.5,0.55,0.6,0.7,0.8,0.9,1').map(Number);
 const PAIR_POSES = list(args['pair-poses'], '0,0.47,0.7,1').map(Number);
-const VARIANTS = list(args.variants, 'silk-a,silk-b,silk-c');
+const VARIANTS = list(args.variants, '');
 const EXTRA = String(args.query ?? '');
 /** Frames × blocks per side of an A/B measurement (shorter = tighter interleaving under contention). */
 const [TPUT_FRAMES, TPUT_BLOCKS] = String(args.tput ?? '12x4').split('x').map(Number);
@@ -478,6 +478,10 @@ async function suiteModules() {
 }
 
 async function suiteVariants() {
+  if (VARIANTS.length === 0) {
+    log('[perf] variants: none registered (pass --variants silk-x,… to compare one)');
+    return {};
+  }
   const A = await base();
   /** @type {Record<string, any>} */
   const out = {};
@@ -591,15 +595,12 @@ async function suiteExperiments() {
       undo: () => ev(() => /** @type {any} */ (window).__perf.restoreShaders()),
     });
   };
-  silk('silk: no woven fibres', [['float fib = silkFibres(fd.u, fd.F, gF / fs, pxP);', 'float fib = 0.5;']]);
-  silk('silk: no starlight glints', [['float starK = uStars * (1.0 - thB) * uSilkGlint;', 'float starK = 0.0;']]);
-  silk('silk: no horizon shadows', [['float vis = o4.x * o4.y * o4.z * o4.w;', 'float vis = 1.0;']]);
-  silk('silk: no knob light block', [['if (uEnergy > 1e-3 || gl > 1e-3 || (thB < 1.0 && moonGate > 0.0)) {', 'if (false) {']]);
-  silk('silk: lips via exp2/log2 (no pow)', [['float hq = A * pow(q, -k);', 'float hq = A * exp2(-k * log2(q));']]);
+  // (the PBR silk is measured page-vs-page through its URL overrides: see the silkfeatures suite)
+  silk('silk: occlusion pass without the AO ring', [['occ += mr * inversesqrt(1.0 + mr * mr);', 'occ += 0.0;']], 'silk.shade');
   E.push({
     name: 'knob: dispersion off (1 tap)',
     apply: () => ev(() => /** @type {any} */ (window).__perf.setUniform('eclipse.knob.glass', 'uDispersion', 0)),
-    undo: () => ev(() => /** @type {any} */ (window).__perf.setUniform('eclipse.knob.glass', 'uDispersion', 0.12)),
+    undo: () => ev(() => /** @type {any} */ (window).__perf.setUniform('eclipse.knob.glass', 'uDispersion', 0.22)),
   });
   /** @type {any} */
   let qPrev = null;
@@ -666,17 +667,17 @@ async function stageTime(P, p, re, frames = 8) {
 }
 
 /**
- * Per-object GPU cost inside the backdrop and out passes, by solo isolation: each layer pass is timed (drained,
- * one render pass) with only its full-screen underlay copy, and with the copy + one object. Cost = difference.
- * No render pass is split, so no tile store/load is added; interleaved rounds cancel drift.
+ * Per-object GPU cost inside the composer-input passes, by solo isolation: the passes into the composer input (the
+ * backdrop scene over its bg upsample, then the glass + overlay) are timed (drained) with only the underlay, and with
+ * the underlay + one object. Cost = difference. Interleaved rounds cancel drift.
  */
 async function suiteObjects() {
   const P = await base();
   const scenes = /** @type {Record<string, { name: string }[]>} */ (P.info.scenes);
-  /** @type {{ scene: string, stage: RegExp, under: string, objs: string[] }[]} */
+  /** @type {{ scene: string, stage: RegExp, under: string | null, objs: string[] }[]} */
   const layers = [
-    { scene: 'backdrop', stage: /^pass:eclipse\.backdrop$/, under: 'underlay:bg', objs: [] },
-    { scene: 'glass', stage: /^pass:composer\.out$/, under: 'underlay:backdrop', objs: [] },
+    { scene: 'backdrop', stage: /^pass:composer\.out$/, under: 'underlay:bg', objs: [] },
+    { scene: 'glass', stage: /^pass:composer\.out$/, under: null, objs: [] },
   ];
   for (const L of layers) L.objs = (scenes[L.scene] ?? []).map((o) => o.name).filter((n) => n !== L.under);
   const setAll = async (/** @type {string[]} */ names, /** @type {boolean} */ v) => {
@@ -697,9 +698,11 @@ async function suiteObjects() {
           acc.all.push(await stageTime(P, p, L.stage));
           await setAll(L.objs, false);
           acc.copyOnly.push(await stageTime(P, p, L.stage));
-          await setAll([L.under], false);
-          acc.empty.push(await stageTime(P, p, L.stage));
-          await setAll([L.under], true);
+          if (L.under) {
+            await setAll([L.under], false);
+            acc.empty.push(await stageTime(P, p, L.stage));
+            await setAll([L.under], true);
+          } else acc.empty.push(acc.copyOnly[acc.copyOnly.length - 1]);
           for (const o of L.objs) {
             await setAll([o], true);
             acc[o].push(await stageTime(P, p, L.stage) - acc.copyOnly[acc.copyOnly.length - 1]);
@@ -724,50 +727,42 @@ async function suiteObjects() {
 
 /** Silk shader features: isolated time of the bg pass with one feature compiled out (paired, drained stages). */
 async function suiteSilkFeatures() {
-  const P = await base();
-  /** @type {[string, [string, string][]][]} */
+  // The silk is a PBR scene (MeshPhysicalMaterial + lights): its features are compared page vs page through its URL
+  // overrides (?silk_<look key>=…, ?silkOff=<light mask>, ?silkFeat=…), paired with the baseline page.
+  const A = await base();
+  /** @type {[string, string][]} */
   const feats = [
-    ['woven fibres (6 texture taps)', [['float fib = silkFibres(fd.u, fd.F, gF / fs, pxP);', 'float fib = 0.5;']]],
-    ['starlight glints', [['float starK = uStars * (1.0 - thB) * uSilkGlint;', 'float starK = 0.0;']]],
-    ['horizon shadows', [['float vis = o4.x * o4.y * o4.z * o4.w;', 'float vis = 1.0;']]],
-    ['knob light block', [['if (uEnergy > 1e-3 || gl > 1e-3 || (thB < 1.0 && moonGate > 0.0)) {', 'if (false) {']]],
-    ['sharp crest pow(cyl, qS)', [['float sharp = alongS * pow(cyl, qS);', 'float sharp = alongS * c16 * c16 * c16 * c16;']]],
-    ['5 fold lips: pow → exp2/log2', [['float hq = A * pow(q, -k);', 'float hq = A * exp2(-k * log2(q));']]],
-    ['breathing trig (4 sin/cos)', [['float w  = br * (0.0065 * sin(a1) + 0.0040 * sin(a2));', 'float w = 0.0;'], ['float wx = br * (0.0065 * 1.7 * cos(a1) + 0.0040 * 2.9 * cos(a2));', 'float wx = 0.0;'], ['float wy = br * (-0.0065 * 0.6 * cos(a1) + 0.0040 * 2.1 * cos(a2));', 'float wy = 0.0;']]],
-    ['calm masks (3 SDFs)', [['float calm = 1.0 - smoothstep(-0.25 * trkHalf.y, 0.9 * trkHalf.y, sdT);', 'float calm = 0.0;'], ['float knobCalm = 1.0 - smoothstep(-0.2 * kHalf.y, 0.5 * kHalf.y, sdK);', 'float knobCalm = 0.0;']]],
+    ['cloth budget 0.64 Mpx (the medium tier)', 'silk_clothPixelsHigh=640000'],
+    ['cloth budget 2.4 Mpx', 'silk_clothPixelsHigh=2400000'],
+    ['celestial (knob) light off', 'silkOff=8'],
+    ['sun key + sky off', 'silkOff=48'],
+    ['softboxes off', 'silkOff=7'],
+    ['clearcoat core lobe off', 'silkFeat=none'],
   ];
-  const re = /^pass:eclipse\.bg$/;
   /** @type {Record<string, any>} */
   const out = {};
-  for (const [name, pairs] of feats) {
-    /** @type {Record<string, any>} */
-    const poses = {};
-    let err = '';
-    const r = await unit(`silk feature ${name}`, async () => {
-      for (const p of PAIR_POSES) {
-        poses[p] = await pairedRounds(
-          {
-            a: () => stageTime(P, p, re),
-            b: async () => {
-              const hits = await P.ev(([m, pr]) => /** @type {any} */ (window).__perf.patchShader(m, pr), ['eclipse.silk', pairs]);
-              try {
-                if (hits !== pairs.length) {
-                  err = `patch matched ${hits}/${pairs.length} (source changed?)`;
-                  return NaN;
-                }
-                return await stageTime(P, p, re);
-              } finally {
-                await P.ev(() => /** @type {any} */ (window).__perf.restoreShaders());
-              }
-            },
-          },
-          ROUNDS,
-        );
-      }
-      return {};
-    });
-    out[name] = err ? { error: err } : { delta: Object.fromEntries(Object.entries(poses).map(([p, v]) => [p, v.delta])), poses, clean: r.clean };
-    log(`[perf] silk feature ${name}: ${err || JSON.stringify(out[name].delta)}`);
+  for (const [name, query] of feats) {
+    await settle();
+    let B;
+    try {
+      B = await open(`silk-${query}`, query);
+    } catch (e) {
+      out[name] = { error: `failed to open: ${String(e)}` };
+      continue;
+    }
+    try {
+      const Bp = B;
+      const r = await unit(`silk feature ${name}`, async () => {
+        /** @type {Record<string, any>} */
+        const poses = {};
+        for (const p of PAIR_POSES) poses[p] = await pairedRounds({ a: () => tput(A, p), b: () => tput(Bp, p) }, ROUNDS);
+        return { poses };
+      });
+      out[name] = { query, delta: Object.fromEntries(Object.entries(r.poses).map(([p, v]) => [p, v.delta])), poses: r.poses, clean: r.clean, errors: B.errors };
+      log(`[perf] silk feature ${name}: Δ ${JSON.stringify(out[name].delta)} ms`);
+    } finally {
+      await B.close();
+    }
   }
   return out;
 }
@@ -913,7 +908,7 @@ function markdown(rep) {
     }
   }
   if (s.silkfeatures) {
-    L.push('\n## Silk features (Δ of the isolated bg pass when compiled out; negative = saving)\n');
+    L.push('\n## Silk features (Δ whole-frame GPU ms vs the baseline page, via the silk URL overrides; negative = saving)\n');
     for (const [k, v] of Object.entries(s.silkfeatures)) {
       const x = /** @type {any} */ (v);
       L.push(`- ${k}${x.clean === false ? '*' : ''}: ${x.error ? x.error : Object.entries(x.delta).map(([p, d]) => `p${p} ${f(d)}`).join(' · ')}`);

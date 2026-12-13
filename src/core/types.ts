@@ -210,21 +210,33 @@ export interface AppContext {
   renderer: THREE.WebGLRenderer;
   cameras: { main: THREE.PerspectiveCamera; screen: THREE.OrthographicCamera };
   /**
-   * bgScreen: fullscreen layer rendered with cameras.screen into targets.bg (silk).
-   * bgWorld:  world-space layer rendered with cameras.main into targets.bg after bgScreen.
-   * backdrop: everything under the knob glass (track, shadows, caustics, celestial) → targets.backdrop (over a copy of bg).
-   * glass:    the knob glass (samples tBackdrop) → composer input (over a copy of backdrop).
+   * bgScreen: fullscreen layer rendered with cameras.screen into targets.bg.
+   * bgWorld:  world-space layer rendered with cameras.main into targets.bg after bgScreen (silk's cloth).
+   * backdrop: everything under the knob glass (track, shadows, caustics, celestial) → composer input, over a sharp
+   *           (Catmull-Rom) upsample of bg. Its knob neighbourhood is then copied 1:1 into targets.backdrop.
+   * glass:    the knob glass (samples tBackdrop through backdropUv()) → composer input, straight over the backdrop.
    * overlay:  in front of everything, before post.
    */
   scenes: { bgScreen: THREE.Scene; bgWorld: THREE.Scene; backdrop: THREE.Scene; glass: THREE.Scene; overlay: THREE.Scene };
   /** Toggle-local roots (core applies layout.matrix every frame). Add toggle-space meshes here. */
   roots: { backdrop: THREE.Group; glass: THREE.Group; overlay: THREE.Group };
+  /**
+   * bg: the background layer (linear HDR, mipmapped). Drawing buffer × min(quality.bgScale, √(bgBudget / buffer px)).
+   * backdrop: what lies under the knob glass, around the knob only (1:1 with the drawing buffer, mipmapped); it covers
+   * the screen-uv rect `uBackdropRect` — sample it with `backdropUv(screenUv)` (GLSL_COMMON).
+   */
   targets: { bg: THREE.WebGLRenderTarget; backdrop: THREE.WebGLRenderTarget };
   composer: EffectComposer;
   /** Core output pass (tone mapping + sRGB). Disable it if you supply your own final pass. */
   outputPass: Pass;
   /** Insert a post pass before the output pass. */
   addPostPass(pass: Pass): void;
+  /**
+   * Pixel budget of targets.bg, set by the background module (silk renders its cloth at a bounded resolution):
+   * core sizes the bg target to min(quality.bgScale, √(budget / drawing-buffer px)) of the drawing buffer and
+   * upsamples it sharply under the backdrop. Re-evaluated on every resize / quality change; null or ≤ 0 = no limit.
+   */
+  bgBudget: ((q: Quality, size: Size) => number) | null;
   uniforms: SharedUniforms;
   state: ToggleState;
   ch: Channels;

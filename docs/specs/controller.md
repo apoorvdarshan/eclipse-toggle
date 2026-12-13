@@ -12,3 +12,6 @@
 - Shortcut: `D` toggles when focus isn't in a text field (`aria-keyshortcuts="D"`). Cursor: pointer over the toggle, grabbing while dragging.
 ## Verify
 Write a Playwright test `src/modules/controller/test.mjs` (node; playwright-core `chromium.launch({channel:'chrome', headless:true})`; start Vite programmatically like `scripts/shot.mjs` on a random port with its own cacheDir; live mode, no `capture`) that checks: click toggles, keyboard toggles, drag scrubs then commits, rapid clicks stay consistent, persistence after reload, reduced motion emulation, aria-checked updates. Run it; report results. Use `?solo=silk,track,knob,controller` (others may still be stubs).
+
+Note (final integration): the global D shortcut is ignored while `<html data-shortcuts="off">` (the page chrome's
+keyboard-shortcuts switch, WCAG 2.1.4).

@@ -6,7 +6,7 @@ profile — never the user's browser. `node tests/perf/run.mjs --help` lists the
 ```
 node tests/perf/run.mjs --suite all --out .shots/up-perf/r1           # everything (15–40 min, depends on contention)
 node tests/perf/run.mjs --suite poses --shots                         # cost per pose + GPU-rendered stills
-node tests/perf/run.mjs --suite variants --pair-poses 0,0.6,1         # ?use=silk-a|b|c vs silk
+node tests/perf/run.mjs --suite silkfeatures --pair-poses 0,0.6,1     # silk budgets / lights / lobes vs baseline
 node tests/perf/run.mjs --suite objects,silkfeatures                  # per-object / per-silk-feature attribution
 node tests/perf/run.mjs --suite experiments --experiments "core:,post:"
 node tests/perf/summarize.mjs .shots/up-perf/r6 [.shots/up-perf/r1]   # budget view (+ clean baseline for ratios)
@@ -24,10 +24,10 @@ Outputs `<out>/<suite>.json`, `<out>/report.json`, `<out>/report.md` (also print
 | `sweep` | a real toggle each way (controller spring stepped at 60 Hz): GPU cost along the actual trajectory (p and knob, every 5th frame), peak frame, stage breakdown over the moving frames |
 | `live` | the app's own rAF loop at 60 Hz: 300 frames at rest (dark, light) and across toggles — rAF intervals, long frames, main-thread CPU |
 | `modules` | per-module GPU cost = baseline − `?without=<module>`, paired A/B rounds (+ CPU of each module's `update`) |
-| `variants` | `?use=silk-a|b|c` vs silk (paired), their bg stages and mip generations, GPU stills; stubs are reported as such |
+| `variants` | `?use=<variant>` vs its base module (paired), bg stages and mip generations, GPU stills — none ship, pass `--variants` |
 | `experiments` | in-page A/B ablations on the baseline (mips off, hide one object, post settings, silk shader features, bgScale / DPR) |
 | `objects` | cost of each object inside the backdrop / out passes: isolated pass time with only the underlay copy vs copy + object |
-| `silkfeatures` | silk shader features compiled out one at a time (fibres, glints, horizon shadows, knob light, …), isolated bg-pass time |
+| `silkfeatures` | the PBR silk page-vs-page through its URL overrides: cloth budgets, lights off, clearcoat lobe off (whole-frame Δ) |
 
 ## Method (and why)
 

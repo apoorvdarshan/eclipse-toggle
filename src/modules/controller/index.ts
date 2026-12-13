@@ -675,6 +675,8 @@ class Controller implements Module {
     }
     if (e.defaultPrevented || e.repeat || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
     if (!isShortcut(e)) return;
+    // single-key shortcuts can be switched off (page chrome, WCAG 2.1.4): <html data-shortcuts="off">
+    if (document.documentElement.dataset.shortcuts === 'off') return;
     if (isEditable(e.target) || isEditable(document.activeElement)) return;
     if (this.it) return;
     this.demo = false;

@@ -126,7 +126,7 @@ void main() {
   // Smoked / clear transmission: Vogel-disc blur on the mip chain (smooth, 12 cached taps), softer near the rim.
   float bgScale = uBgResolution.x / uResolution.x;
   float rPx = uFrost * (1.0 + 0.8 * bend) * uPxPerUnit * bgScale;
-  float lod = log2(max(rPx * 0.42, 1.0));
+  float lod = log2(max(rPx * 0.6, 1.0)); // coarse enough that 12 taps of a thin bright band blend smoothly
   vec2 rUV = vec2(rPx) / uBgResolution;
   vec3 frost = vec3(0.0);
   for (int i = 0; i < 12; i++) frost += textureLod(tBackground, uv + VOGEL[i] * rUV, lod).rgb;
@@ -307,7 +307,8 @@ void main() {
     vec2 toK = uKnobCenter - p;
     float dist = length(toK);
     float facing = saturate(dot(-g, toK / max(dist, 1e-4)));
-    float spill = (uGlow * 0.7 + uFlare * 1.4) * exp(-dist * 1.4) * (0.3 + 0.7 * facing);
+    // (the diamond only, not Baily's beads; a glint on the rim, not a wash over the floor)
+    float spill = (uGlow * 0.7 + 0.5 * smoothstep(0.3, 1.0, uFlare)) * exp(-dist * 1.4) * (0.3 + 0.7 * facing);
     hl += uSpill * spill * (band * 1.6 + bev * 0.1);
 
     // Faint inner glow while pressed.
@@ -316,20 +317,28 @@ void main() {
     acc.rgb += hl;
   }
 
-  // ---- keyboard focus ring: a fine champagne line 0.06 outside the pill (~1.5 CSS px) that eases out from the
-  // rim, with a slow travelling glint (frozen under reduced motion) and, in the dark, the faintest halo ----
+  // ---- keyboard focus ring: a crisp line 0.06 outside the pill that eases out from the rim (WCAG 1.4.11: ≥ 3:1
+  // against the unfocused state all round, both themes). Dark: a 2 CSS px champagne line with a slow travelling glint
+  // that never dims it below 0.9 (frozen under reduced motion). Light: a 2.75 CSS px deep-bronze ink line with a 1 CSS px
+  // pale outer edge, so it holds its contrast where the ring crosses a shadowed fold too. No halo. ----
   if (nearFocus) {
     float fe = smoothstep(0.0, 1.0, uFocus);
     float off = mix(0.03, 0.06, fe);
-    float wf = max(1.5 * uDpr / uPxPerUnit, 1.2 * px);
+    float cssPx = uDpr / uPxPerUnit;
+    float wf = max(mix(2.0, 2.75, th) * cssPx, 1.5 * px);
     float dr = abs(d - off) - 0.5 * wf;
     float ring = clamp(0.5 - dr / px, 0.0, 1.0) * fe;
     float ang = atan(p.y, p.x * (uTrackSize.y / uTrackSize.x));
-    float sweep = 0.72 + 0.5 * pow(0.5 + 0.5 * cos(ang - 2.2 - uTime * 0.9 * uMotion), 6.0);
-    vec3 fc = mix(uFocusDark * 1.1, uFocusLight, th);
-    overC(acc, fc * sweep, ring * mix(0.95, 0.85, th));
-    float halo = exp(-pow((d - off) / (2.5 * wf), 2.0)) * (1.0 - ring) * fe * (1.0 - th);
-    acc.rgb += fc * halo * 0.12 * sweep;
+    float glintK = pow(0.5 + 0.5 * cos(ang - 2.2 - uTime * 0.9 * uMotion), 6.0);
+    float sweepD = 0.9 + 0.35 * glintK;
+    float sweepL = 1.0 - 0.15 * glintK;
+    // pale outer edge (light theme): just outside the ink line
+    float wo = max(1.0 * cssPx, px);
+    float dOut = abs(d - (off + 0.5 * wf + 0.5 * wo)) - 0.5 * wo;
+    float edge = clamp(0.5 - dOut / px, 0.0, 1.0) * fe * th;
+    overC(acc, uRimLight, edge * 0.9);
+    vec3 fc = mix(uFocusDark * 1.1 * sweepD, uFocusLight * sweepL, th);
+    overC(acc, fc, ring);
   }
 
   gl_FragColor = acc;

@@ -1,15 +1,16 @@
 import '../../styles/fallback.css';
-import { computeChannels, createChannels, knobPose, TIMING } from '../../core/choreo';
+import { computeChannels, createChannels, knobPose, stepStory } from '../../core/choreo';
 import type { Channels, Theme, ToggleState } from '../../core/types';
-import { bump, clamp, damp, lerp, smoothstep, spring } from '../../core/util/math';
+import { bump, clamp, damp, lerp, smoothstep } from '../../core/util/math';
 import { Chrome, type ChromeFrame } from './chrome';
+import { applyShortcuts, readShortcutsEnabled, shortcutsEnabled, writeShortcutsEnabled } from './shortcuts';
 import { DocumentTheme } from './docTheme';
 import { paintSatin, satinScale } from './fallbackSatin';
 import { FRONT_SOFT, frontRadius } from './reveal';
 
 /**
  * No-WebGL fallback: a pure DOM/CSS rendition of the toggle (glass pill, liquid knob, SVG moon → eclipse ring → sun),
- * driven by the same choreography (computeChannels / knobPose / TIMING) and spring as the WebGL page, with the same
+ * driven by the same choreography (computeChannels / knobPose / stepStory timeline) as the WebGL page, with the same
  * accessibility, persistence and theme sync. The light front is the shared themeField() law (reveal.ts) rendered as a
  * CSS radial mask centred on the knob: the same clean smoothstep falloff the shaders paint.
  * Default export is called by core (src/core/app.ts) when WebGL2 is unavailable or with ?nowebgl=1.
@@ -180,6 +181,7 @@ class CssEclipse {
   private trackY = 0;
   private unit = 100;
   private scrubPose: { p: number; knob?: number } | null = null;
+  private readonly story = { p: 0, v: 0, k: 0, kv: 0 };
   private lightMode = '';
   private ariaChecked = '';
   private sunMode = -1;
@@ -216,7 +218,22 @@ class CssEclipse {
     this.corona = q<SVGCircleElement>('.fb-corona');
     this.rays = q<SVGGElement>('.fb-rays');
     this.rayEls = [...this.rays.querySelectorAll<SVGLineElement>('line')];
-    this.chrome = new Chrome(root, { mute: null, persistHint: !this.capture });
+    let keysOn = readShortcutsEnabled(!this.capture);
+    applyShortcuts(keysOn);
+    this.chrome = new Chrome(root, {
+      mute: null,
+      persistHint: !this.capture,
+      shortcuts: {
+        enabled: keysOn,
+        onToggle: () => {
+          keysOn = !keysOn;
+          applyShortcuts(keysOn);
+          this.chrome.setShortcuts(keysOn);
+          if (!this.capture) writeShortcutsEnabled(keysOn);
+          this.chrome.announce(keysOn ? 'Keyboard shortcuts on' : 'Keyboard shortcuts off');
+        },
+      },
+    });
 
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     const pParam = this.params.get('p');
@@ -337,7 +354,7 @@ class CssEclipse {
     });
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
-      if ((e.key === 'd' || e.key === 'D') && !isEditable(e.target)) this.toggle('shortcut');
+      if ((e.key === 'd' || e.key === 'D') && shortcutsEnabled() && !isEditable(e.target)) this.toggle('shortcut');
     });
   }
 
@@ -361,6 +378,10 @@ class CssEclipse {
         navigator.vibrate?.(8);
       }
       if (USER_SOURCES.has(source) || (this.capture && source === 'capture')) this.chrome.dismissHint(this.time);
+    }
+    // the focused switch announces its own clicks / key presses; everything else goes through the live region
+    if (changed && (source === 'shortcut' || source === 'drag' || source === 'system' || source === 'storage')) {
+      this.chrome.announce(t === 1 ? 'Light mode' : 'Dark mode');
     }
     this.wake();
   }
@@ -410,14 +431,21 @@ class CssEclipse {
       return;
     }
     if (s.dragging) return;
-    const omega = s.reducedMotion ? TIMING.reducedOmega : TIMING.omega;
-    [s.p, s.pVel] = spring(s.p, s.pVel, s.target, omega, 1, dt);
-    if (Math.abs(s.p - s.target) < 1e-4 && Math.abs(s.pVel) < 1e-3) {
+    // The WebGL controller's story-paced timeline + knob spring (held ring, sunrise pace, liquid docking).
+    const st = this.story;
+    st.p = s.p;
+    st.v = s.pVel;
+    st.k = s.knob;
+    st.kv = s.knobVel;
+    stepStory(st, s.target, dt, s.reducedMotion);
+    s.p = clamp(st.p);
+    s.pVel = st.v;
+    s.knob = st.k;
+    s.knobVel = st.kv;
+    if (Math.abs(s.p - s.target) < 1e-3 && Math.abs(s.pVel) < 5e-3) {
       s.p = s.target;
       s.pVel = 0;
     }
-    s.p = clamp(s.p);
-    [s.knob, s.knobVel] = spring(s.knob, s.knobVel, knobPose(s.p), TIMING.knobOmega, s.reducedMotion ? 1 : TIMING.knobZeta, dt);
     if (Math.abs(s.knob - knobPose(s.p)) < 1e-5 && Math.abs(s.knobVel) < 1e-4) {
       s.knob = knobPose(s.p);
       s.knobVel = 0;

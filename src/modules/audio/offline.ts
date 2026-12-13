@@ -1,4 +1,4 @@
-import { TIMING, computeChannels, createChannels, knobPose } from '../../core/choreo';
+import { TIMING, computeChannels, createChannels, knobPose, stepStory } from '../../core/choreo';
 import { KNOB_TRAVEL, knobLocalX } from '../../core/layout';
 import type { Theme, ToggleState } from '../../core/types';
 import { clamp, damp, spring } from '../../core/util/math';
@@ -6,8 +6,8 @@ import { DEFAULT_SETTINGS, EclipseAudioEngine, type AudioFrame, type AudioSettin
 
 /**
  * Offline verification (browser side, loaded by render-offline.mjs through the Vite dev server; never imported by
- * the app). Simulates the controller exactly like the core FallbackDriver — critically damped spring on p with
- * TIMING.omega, knob spring, eased press — frame by frame, feeds the real engine, and renders the result with an
+ * the app). Simulates the controller exactly like the core FallbackDriver — the story-paced timeline on p (stepStory)
+ * with the knob spring, eased press — frame by frame, feeds the real engine, and renders the result with an
  * OfflineAudioContext. Also reports when ch.flare rose through 0.5, so onsets can be checked against the picture.
  */
 
@@ -207,15 +207,20 @@ export async function renderScenario(name: string, sampleRate = 48000): Promise<
           s.p = drag.from + (drag.to - drag.from) * e;
         }
         s.pVel = (s.p - prevP) / dt;
+        [s.knob, s.knobVel] = spring(s.knob, s.knobVel, knobPose(s.p), TIMING.knobOmega, s.reducedMotion ? 1 : TIMING.knobZeta, dt);
       } else {
-        [s.p, s.pVel] = spring(s.p, s.pVel, s.target, s.reducedMotion ? TIMING.reducedOmega : TIMING.omega, 1, dt);
-        if (Math.abs(s.p - s.target) < 1e-4 && Math.abs(s.pVel) < 1e-3) {
+        // the controller's story-paced timeline + knob spring
+        const st = { p: s.p, v: s.pVel, k: s.knob, kv: s.knobVel };
+        stepStory(st, s.target, dt, s.reducedMotion);
+        s.p = clamp(st.p);
+        s.pVel = st.v;
+        s.knob = st.k;
+        s.knobVel = st.kv;
+        if (Math.abs(s.p - s.target) < 1e-3 && Math.abs(s.pVel) < 5e-3) {
           s.p = s.target;
           s.pVel = 0;
         }
-        s.p = clamp(s.p);
       }
-      [s.knob, s.knobVel] = spring(s.knob, s.knobVel, knobPose(s.p), TIMING.knobOmega, s.reducedMotion ? 1 : TIMING.knobZeta, dt);
       s.press = damp(s.press, pressTarget, pressTarget > s.press ? 50 : 16, dt);
       computeChannels(s, ch);
       if (prevFlare < 0.5 && ch.flare >= 0.5) flares.push({ t, dir: Math.sign(s.p - prevP), p: s.p });
