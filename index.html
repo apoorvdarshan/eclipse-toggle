@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Eclipse — a dark mode toggle</title>
+    <meta name="description" content="A real-time dark and light mode toggle: the moon slides across the sun, a diamond ring flashes, and daylight pours over satin. Built with Three.js." />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#050407" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Eclipse" />
+    <meta property="og:title" content="Eclipse — a dark mode toggle" />
+    <meta property="og:description" content="The moon slides across the sun, a diamond ring flashes, and daylight pours over satin. A real-time Three.js theme switch." />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Eclipse — a dark mode toggle" />
+    <meta name="twitter:description" content="The moon slides across the sun, a diamond ring flashes, and daylight pours over satin. A real-time Three.js theme switch." />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3CradialGradient id='c' cx='16' cy='16' r='14' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0.5' stop-color='%23e7cc9e' stop-opacity='0'/%3E%3Cstop offset='0.6' stop-color='%23e7cc9e' stop-opacity='0.5'/%3E%3Cstop offset='1' stop-color='%23e7cc9e' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='%230b090c'/%3E%3Ccircle cx='16' cy='16' r='14' fill='url(%23c)'/%3E%3Ccircle cx='16' cy='16' r='7.4' fill='%23050407' stroke='%23f3e2c2' stroke-width='1.7'/%3E%3Ccircle cx='21.3' cy='10.7' r='2.2' fill='%23fff8ec'/%3E%3C/svg%3E" />
+    <style>
+      html { background: #050407; color: #efe6d8; }
+      html[data-theme='light'] { background: #eee8df; color: #1c1915; }
+    </style>
+    <script>
+      /* Pre-paint: resolve the theme before first paint (same rules as the controller: ?p= → stored → system). */
+      (function () {
+        var d = document.documentElement;
+        var q = null;
+        var light = false;
+        try {
+          q = new URLSearchParams(location.search);
+          var p = q.get('p');
+          if (p !== null && p !== '' && isFinite(Number(p))) light = Number(p) >= 0.5;
+          else {
+            var s = localStorage.getItem('eclipse-theme');
+            light = s ? s === 'light' : !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
+          }
+        } catch (e) {}
+        d.setAttribute('data-theme', light ? 'light' : 'dark');
+        d.style.colorScheme = light ? 'light' : 'dark';
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', light ? '#eee8df' : '#050407');
+        if (q && q.has('capture')) {
+          d.className += ' ec-capture';
+        } else if (!(q && q.has('nowebgl'))) {
+          var list = function (v) {
+            return String(v || '').split(',').map(function (x) { return x.trim(); });
+          };
+          var solo = q && q.get('solo');
+          var pageLoads = (!solo || list(solo).indexOf('page') >= 0) && list(q && q.get('without')).indexOf('page') < 0;
+          if (pageLoads) d.className += ' ec-boot';
+        }
+      })();
+    </script>
+    <noscript>
+      <style>
+        .eclipse { display: none; }
+        .ec-noscript {
+          position: fixed; inset: 0; display: grid; place-content: center; gap: 18px; padding: 32px;
+          text-align: center; font: 15px/1.6 ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+          color: #efe6d8; background: radial-gradient(140% 100% at 18% 0%, #2a231b 0%, #0b090c 46%, #040305 100%);
+          -webkit-font-smoothing: antialiased;
+        }
+        .ec-noscript__mark { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.42em; text-transform: uppercase; color: #e7cc9e; }
+        .ec-noscript__text { margin: 0; max-width: 30em; color: rgba(239, 230, 216, 0.72); }
+        @media (prefers-color-scheme: light) {
+          .ec-noscript { color: #1c1915; background: radial-gradient(140% 100% at 18% 0%, #ffffff 0%, #eee8df 50%, #d9d0c4 100%); }
+          .ec-noscript__mark { color: #9c7645; }
+          .ec-noscript__text { color: rgba(28, 25, 21, 0.7); }
+        }
+      </style>
+    </noscript>
+  </head>
+  <body>
+    <main id="app" class="eclipse"></main>
+    <noscript>
+      <div class="ec-noscript">
+        <p class="ec-noscript__mark">Eclipse</p>
+        <p class="ec-noscript__text">Eclipse is a real-time light show. Turn on JavaScript to switch between night and day.</p>
+      </div>
+    </noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

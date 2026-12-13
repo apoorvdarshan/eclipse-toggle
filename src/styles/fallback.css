@@ -1,0 +1,305 @@
+/* Eclipse — no-WebGL fallback: the same toggle in DOM/CSS. Toggle units: --u = track width / 4 (as in core/layout.ts). */
+.fb {
+  --tw: clamp(300px, 42vw, 760px);
+  --u: calc(var(--tw) / 4);
+  --th: 0;
+  --kx: 0.91;
+  --sx: 1;
+  --sy: 1;
+  --sv: 1;
+  --mv: 0;
+  --cool: 0;
+  --glow: 0;
+  --shade: 0;
+  --en: 0;
+  --kpx: 50%;
+  --kpy: 50%;
+  --r0: 0px;
+  --r1: 0px;
+  --r2: 0px;
+  --ms: 0px;
+  --mx: 0px;
+  --my: 0px;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #070608;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (max-aspect-ratio: 17/20) {
+  .fb {
+    --tw: min(80vw, 520px);
+  }
+}
+
+/* ───────── satin ───────── */
+.fb-silk {
+  position: absolute;
+  inset: 0;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+  pointer-events: none;
+}
+/* The light front pours out of the knob: an organic soft blob (alpha bitmap from fallback.ts) scaled with the front radius. */
+.fb-silk--light,
+.fb-front {
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: var(--ms) var(--ms);
+  mask-size: var(--ms) var(--ms);
+  -webkit-mask-position: var(--mx) var(--my);
+  mask-position: var(--mx) var(--my);
+}
+.fb--plain-front .fb-silk--light {
+  -webkit-mask-image: radial-gradient(circle at var(--kpx) var(--kpy), #000 var(--r0), rgb(0 0 0 / 0.5) var(--r1), transparent var(--r2));
+  mask-image: radial-gradient(circle at var(--kpx) var(--kpy), #000 var(--r0), rgb(0 0 0 / 0.5) var(--r1), transparent var(--r2));
+  -webkit-mask-size: auto;
+  mask-size: auto;
+  -webkit-mask-position: 0 0;
+  mask-position: 0 0;
+}
+.fb-silk--light.is-full {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.fb-silk--light.is-off {
+  visibility: hidden;
+}
+/* The sun inside the knob lights the cloth around the toggle mid-transition. */
+.fb-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at var(--kpx) var(--kpy), rgb(255 214 160 / 0.42), rgb(255 205 150 / 0.12) calc(var(--u) * 0.9), transparent calc(var(--u) * 2.2));
+  opacity: calc(var(--glow) * (1 - var(--th)) * 0.7);
+  mix-blend-mode: screen;
+}
+/* Low sunlight at the moving edge of the light front: warm going to day, cooler and softer going to dusk. */
+.fb-front {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: color-mix(in oklab, rgb(214 220 230), rgb(255 200 132) calc(var(--th) * 100%));
+  opacity: calc(var(--en) * 0.36);
+  mix-blend-mode: soft-light;
+}
+.fb--plain-front .fb-front {
+  display: none;
+}
+
+/* ───────── stage + switch ───────── */
+.fb-stage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.fb-switch {
+  position: relative;
+  width: calc(var(--u) * 4);
+  height: calc(var(--u) * 1.72);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--u) * 0.86);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-user-select: none;
+  user-select: none;
+  outline: none;
+}
+.is-dragging .fb-switch {
+  cursor: grabbing;
+}
+.fb-switch:focus-visible {
+  outline: 2px solid color-mix(in oklab, #e7cc9e, #9c7645 calc(var(--th) * 100%));
+  outline-offset: calc(var(--u) * 0.06);
+}
+
+/* Track: frosted glass stadium with a thin bright rim (brighter top-left / bottom-right). */
+.fb-track {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    linear-gradient(180deg, rgb(255 250 242 / calc(0.05 + var(--th) * 0.1)), rgb(255 250 242 / 0) 55%),
+    rgb(calc(14 + var(--th) * 236) calc(12 + var(--th) * 233) calc(11 + var(--th) * 227) / calc(0.14 + var(--th) * 0.04));
+  -webkit-backdrop-filter: blur(calc(var(--u) * 0.014)) saturate(1.04);
+  backdrop-filter: blur(calc(var(--u) * 0.014)) saturate(1.04);
+  box-shadow:
+    inset 0 calc(var(--u) * -0.07) calc(var(--u) * 0.14) rgb(calc(0 + var(--th) * 120) calc(0 + var(--th) * 104) calc(0 + var(--th) * 84) / calc(0.3 - var(--th) * 0.16)),
+    inset 0 calc(var(--u) * 0.05) calc(var(--u) * 0.12) rgb(255 250 240 / calc(0.03 + var(--th) * 0.14)),
+    0 calc(var(--u) * 0.05) calc(var(--u) * 0.2) rgb(0 0 0 / calc(0.32 - var(--th) * 0.22)),
+    0 0 0 1px rgb(110 92 70 / calc(var(--th) * 0.16));
+}
+.fb-track::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: max(1px, calc(var(--u) * 0.009));
+  background: linear-gradient(
+    162deg,
+    rgb(255 248 236 / 0.92) 0%,
+    rgb(255 248 236 / 0.3) 18%,
+    rgb(255 248 236 / 0.16) 50%,
+    rgb(255 248 236 / 0.3) 80%,
+    rgb(255 248 236 / 0.8) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  opacity: 0.82;
+  transition: opacity 0.3s ease;
+}
+.fb-switch:hover .fb-track::before {
+  opacity: 1;
+}
+
+/* Inactive icons in the slots the knob is not covering. */
+.fb-ico {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(var(--u) * 0.42);
+  height: calc(var(--u) * 0.42);
+  margin: calc(var(--u) * -0.21) 0 0 calc(var(--u) * -0.21);
+  overflow: visible;
+  color: rgb(246 241 232 / 0.55);
+  color: color-mix(in oklab, rgb(246 241 232 / 0.55), rgb(28 25 21 / 0.48) calc(var(--th) * 100%));
+}
+.fb-ico--sun {
+  transform: translateX(calc(var(--u) * -0.91)) scale(calc(0.9 + var(--sv) * 0.1));
+  opacity: var(--sv);
+}
+.fb-ico--moon {
+  transform: translateX(calc(var(--u) * 0.91)) scale(calc(0.9 + var(--mv) * 0.1));
+  opacity: var(--mv);
+}
+
+/* Knob: thick liquid glass squircle. */
+.fb-knob {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: calc(var(--u) * 1.94);
+  height: calc(var(--u) * 1.48);
+  margin: calc(var(--u) * -0.74) 0 0 calc(var(--u) * -0.97);
+  border-radius: calc(var(--u) * 0.62);
+  transform: translateX(calc(var(--kx) * var(--u))) scale(var(--sx), var(--sy));
+  background:
+    radial-gradient(75% 70% at 50% 46%, rgb(255 255 255 / calc(0.015 + var(--th) * 0.12)) 0%, rgb(255 255 255 / 0) 70%),
+    linear-gradient(180deg, rgb(110 96 78 / 0) 35%, rgb(110 96 78 / calc(var(--th) * 0.13)) 100%),
+    radial-gradient(120% 120% at 50% 50%, rgb(255 255 255 / 0) 58%, rgb(255 252 246 / calc(0.08 + var(--th) * 0.04)) 100%),
+    rgb(calc(40 + var(--th) * 215) calc(35 + var(--th) * 217) calc(30 + var(--th) * 216) / calc(0.06 - var(--th) * 0.02));
+  -webkit-backdrop-filter: blur(calc(var(--u) * 0.008)) brightness(calc(1.12 - var(--th) * 0.15)) saturate(1.1);
+  backdrop-filter: blur(calc(var(--u) * 0.008)) brightness(calc(1.12 - var(--th) * 0.15)) saturate(1.1);
+  box-shadow:
+    inset 0 0 0 max(1px, calc(var(--u) * 0.007)) rgb(255 250 240 / calc(0.3 + var(--th) * 0.25)),
+    inset 0 calc(var(--u) * 0.02) calc(var(--u) * 0.012) rgb(255 255 255 / 0.32),
+    inset 0 0 calc(var(--u) * 0.11) calc(var(--u) * 0.015) rgb(calc(var(--th) * 120) calc(var(--th) * 106) calc(var(--th) * 88) / calc(0.42 - var(--th) * 0.3)),
+    inset 0 calc(var(--u) * -0.07) calc(var(--u) * 0.09) rgb(255 248 236 / calc(0.12 + var(--th) * 0.06)),
+    inset 0 calc(var(--u) * -0.022) calc(var(--u) * 0.018) rgb(96 84 68 / calc(var(--th) * 0.2)),
+    0 calc(var(--u) * 0.08) calc(var(--u) * 0.18) rgb(calc(var(--th) * 90) calc(var(--th) * 76) calc(var(--th) * 60) / calc(0.5 - var(--th) * 0.32)),
+    0 calc(var(--u) * 0.015) calc(var(--u) * 0.03) rgb(0 0 0 / calc(0.3 - var(--th) * 0.2)),
+    0 0 0 1px rgb(110 92 70 / calc(var(--th) * 0.3));
+  pointer-events: none;
+}
+/* Specular glints: a crisp arc top-left, a broad soft band bottom-right (as in the reference). */
+.fb-knob::before,
+.fb-knob::after {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  border-radius: inherit;
+  border-style: solid;
+  border-color: transparent;
+  pointer-events: none;
+}
+.fb-knob::before {
+  inset: calc(var(--u) * 0.03);
+  border-width: max(1.5px, calc(var(--u) * 0.016));
+  border-top-color: rgb(255 255 255 / 0.95);
+  border-left-color: rgb(255 255 255 / 0.7);
+  -webkit-mask-image: radial-gradient(60% 75% at 16% 12%, #000 25%, transparent 70%);
+  mask-image: radial-gradient(60% 75% at 16% 12%, #000 25%, transparent 70%);
+  filter: blur(calc(var(--u) * 0.003));
+}
+.fb-knob::after {
+  inset: calc(var(--u) * 0.04);
+  border-width: calc(var(--u) * 0.05);
+  border-bottom-color: rgb(255 252 246 / 0.42);
+  border-right-color: rgb(255 252 246 / 0.3);
+  -webkit-mask-image: radial-gradient(70% 80% at 80% 92%, #000 30%, transparent 72%);
+  mask-image: radial-gradient(70% 80% at 80% 92%, #000 30%, transparent 72%);
+  filter: blur(calc(var(--u) * 0.014));
+}
+/* At totality the lens interior goes dark around the corona. */
+.fb-knob__shade {
+  position: absolute;
+  inset: calc(var(--u) * 0.02);
+  border-radius: inherit;
+  background: radial-gradient(closest-side, rgb(4 3 5 / 0.92), rgb(4 3 5 / 0.55) 70%, rgb(4 3 5 / 0));
+  opacity: var(--shade);
+}
+.fb-body {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  width: calc(var(--u) * 0.9);
+  height: calc(var(--u) * 0.9);
+  margin: calc(var(--u) * -0.45) 0 0 calc(var(--u) * -0.45);
+  overflow: visible;
+  filter: drop-shadow(0 0 calc(var(--u) * (0.012 + var(--glow) * 0.06)) rgb(255 224 178 / calc((1 - var(--th)) * 0.32 + var(--glow) * 0.5)));
+}
+.fb-disc {
+  fill: #f6efe2;
+}
+.is-sun .fb-disc {
+  fill: color-mix(in oklab, #fff4e0, #1c1915 calc(var(--cool) * 100%));
+}
+.fb-rays {
+  stroke: color-mix(in oklab, #ecc584, #1c1915 calc(var(--cool-rays) * 100%));
+}
+.fb-ring {
+  stroke: #ffe6bf;
+}
+.fb-bead {
+  fill: #fffaf0;
+}
+
+.ec-capture .fb *,
+.ec-capture .fb *::before,
+.ec-capture .fb *::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+@media (forced-colors: active) {
+  .fb-switch {
+    border: 2px solid ButtonText;
+  }
+  .fb-knob {
+    border: 2px solid ButtonText;
+  }
+}
+
+/* Portrait crops the 16:9 satin to a narrow strip: keep the lit folds of its left half in view. */
+@media (max-aspect-ratio: 17/20) {
+  .fb .fb-silk {
+    background-position: 24% 50%;
+  }
+}
