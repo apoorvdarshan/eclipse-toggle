@@ -15,6 +15,13 @@ export const MODULES: Record<string, Loader> = {
   audio: () => import('../modules/audio/index'),
   page: () => import('../modules/page/index'),
   debug: () => import('../modules/debug/index'),
+  // Competing background variants (load with ?use=silk-a, which swaps it in for silk).
+  'silk-a': () => import('../modules/silk-a/index'),
+  'silk-b': () => import('../modules/silk-b/index'),
+  'silk-c': () => import('../modules/silk-c/index'),
 };
 
-export const DEFAULT_ORDER: string[] = Object.keys(MODULES);
+/** Modules loaded by default (variants excluded). */
+export const DEFAULT_ORDER: string[] = [
+  'quality', 'controller', 'silk', 'lightplay', 'track', 'celestial', 'knob', 'post', 'audio', 'page', 'debug',
+];

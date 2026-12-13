@@ -155,7 +155,7 @@ export class EclipseApp {
       depthBuffer: false,
       stencilBuffer: false,
     };
-    const bg = new THREE.WebGLRenderTarget(1, 1, rtOpts);
+    const bg = new THREE.WebGLRenderTarget(1, 1, { ...rtOpts, depthBuffer: true });
     bg.texture.name = 'eclipse.bg';
     const backdrop = new THREE.WebGLRenderTarget(1, 1, { ...rtOpts, depthBuffer: true });
     backdrop.texture.name = 'eclipse.backdrop';
@@ -395,11 +395,20 @@ export class EclipseApp {
   }
 
   private async loadModules(): Promise<void> {
-    const solo = this.params.get('solo');
-    const without = new Set((this.params.get('without') ?? '').split(',').map((s) => s.trim()).filter(Boolean));
-    const wanted = solo ? solo.split(',').map((s) => s.trim()).filter(Boolean) : DEFAULT_ORDER;
-    for (const n of wanted) if (!MODULES[n]) this.reportError(n, new Error(`unknown module "${n}"`));
-    const names = DEFAULT_ORDER.filter((n) => wanted.includes(n) && !without.has(n));
+    const list = (key: string): string[] =>
+      (this.params.get(key) ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+    const solo = list('solo');
+    const without = new Set(list('without'));
+    let names = solo.length
+      ? DEFAULT_ORDER.filter((n) => solo.includes(n)).concat(solo.filter((n) => !DEFAULT_ORDER.includes(n)))
+      : [...DEFAULT_ORDER];
+    // ?use=silk-b swaps a variant in for its base module (silk-b replaces silk).
+    for (const v of list('use')) {
+      const base = v.split('-')[0];
+      names = names.includes(base) ? names.map((n) => (n === base ? v : n)) : names.includes(v) ? names : [...names, v];
+    }
+    for (const n of names) if (!MODULES[n]) this.reportError(n, new Error(`unknown module "${n}"`));
+    names = names.filter((n) => MODULES[n] && !without.has(n));
     const loaded = await Promise.allSettled(names.map(async (n) => MODULES[n]()));
     for (let i = 0; i < names.length; i++) {
       const name = names[i];

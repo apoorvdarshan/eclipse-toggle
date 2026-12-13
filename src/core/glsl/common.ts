@@ -118,12 +118,10 @@ void themeField(vec2 uv, out float theme, out float front) {
   float d = length((uv - uKnobUV) * asp);
   vec2 far = max(uKnobUV, 1.0 - uKnobUV) * asp;
   float dn = d / max(length(far), 1e-3);
-  float n = fbm(uv * asp * 2.0 + vec2(0.0, uTime * 0.02));
-  dn += n * 0.055 * smoothstep(0.02, 0.3, dn);
-  const float soft = 0.2;
-  float R = mix(-0.02, 1.0 + soft + 0.15, uWave);
+  const float soft = 0.32;
+  float R = mix(-0.02, 1.0 + soft + 0.05, uWave);
   theme = 1.0 - smoothstep(R - soft, R, dn);
-  front = bump(dn, R - soft * 0.55, soft * 0.45) * uEnergy;
+  front = bump(dn, R - soft * 0.5, soft * 0.4) * uEnergy;
 }
 float themeAt(vec2 uv) { float t, f; themeField(uv, t, f); return t; }
 #endif
