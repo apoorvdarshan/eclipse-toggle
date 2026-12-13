@@ -309,13 +309,15 @@ export class EclipseApp {
   renderLayers(out: THREE.WebGLRenderTarget): void {
     const { renderer: r, scenes, cameras, targets, ch } = this.ctx;
     this.clearColor.copy(PALETTE.dark.base).lerp(PALETTE.light.base, ch.theme);
-    r.setClearColor(this.clearColor, 1);
+    // Bind the (linear) bg target first: three converts the clear colour for the render target that is current when
+    // setClearColor is called (the screen would get the sRGB-encoded value, ≈10× too bright in the linear target).
     r.setRenderTarget(targets.bg);
+    r.setClearColor(this.clearColor, 1);
     r.clear(true, true, false);
     r.render(scenes.bgScreen, cameras.screen);
     if (scenes.bgWorld.children.length > 0) r.render(scenes.bgWorld, cameras.main);
-    r.setClearColor(0x000000, 1);
     r.setRenderTarget(targets.backdrop);
+    r.setClearColor(0x000000, 1);
     r.clear(true, true, false);
     r.render(scenes.backdrop, cameras.main);
     r.setRenderTarget(out);

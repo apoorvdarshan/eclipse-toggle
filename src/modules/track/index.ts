@@ -49,13 +49,14 @@ const create: ModuleFactory = async (ctx: AppContext): Promise<Module> => {
     ...ctx.uniforms,
     ...own,
     uQuad: { value: new THREE.Vector2(dims.trackW + 2 * FLOOR_MARGIN, dims.trackH + 2 * FLOOR_MARGIN) },
-    uFrost: { value: 0.3 },
+    uFrost: { value: 0.03 },
     uRefract: { value: 0.045 },
     uBevel: { value: 0.1 },
-    uDarkTransmit: { value: 0.4 },
-    uLightTransmit: { value: 0.9 },
-    uSmoke: { value: 0.012 },
-    uMilk: { value: 0.3 },
+    uDarkTransmit: { value: 0.78 },
+    uLightTransmit: { value: 1.0 },
+    uSmoke: { value: 0.006 },
+    uDarkDesat: { value: 0.12 },
+    uMilk: { value: 0.22 },
     uFloorAlpha: { value: 1 },
     uSmokeColor: { value: col(PALETTE.dark.glass) },
     uMilkColor: { value: new THREE.Color('#f7f1e9') },
@@ -76,7 +77,7 @@ const create: ModuleFactory = async (ctx: AppContext): Promise<Module> => {
     uInkDark: { value: col(PALETTE.dark.ink) },
     uInkLight: { value: col(PALETTE.light.ink) },
     uInkAlphaDark: { value: 0.8 },
-    uInkAlphaLight: { value: 0.92 },
+    uInkAlphaLight: { value: 0.72 },
     uIconVis: { value: new THREE.Vector2(1, 0) },
     uIconX: { value: ctx.layout.knobTravel },
     uIconScale: { value: 1.07 },
@@ -138,6 +139,7 @@ const create: ModuleFactory = async (ctx: AppContext): Promise<Module> => {
   T(floorU.uDarkTransmit, 'value', 'dark transmit', 0, 1, 0.01);
   T(floorU.uLightTransmit, 'value', 'light transmit', 0, 1.2, 0.01);
   T(floorU.uSmoke, 'value', 'smoke', 0, 0.1, 0.001);
+  T(floorU.uDarkDesat, 'value', 'dark desaturate', 0, 1, 0.01);
   T(floorU.uMilk, 'value', 'milk', 0, 0.6, 0.005);
   T(floorU.uFloorAlpha, 'value', 'floor opacity', 0, 1, 0.01);
   T(rimU.uRimGain, 'value', 'rim gain', 0, 6, 0.05);

@@ -82,6 +82,7 @@ uniform float uBevel;          // bevel width (toggle units)
 uniform float uDarkTransmit;   // how much cloth light passes in dark mode
 uniform float uLightTransmit;  // ... in light mode
 uniform float uSmoke;          // smoky veil (dark)
+uniform float uDarkDesat;      // dark-mode desaturation of the transmitted cloth
 uniform float uMilk;           // milky veil (light)
 uniform float uFloorAlpha;
 uniform vec3 uSmokeColor;
@@ -125,7 +126,7 @@ void main() {
   float lum = luma(frost);
 
   // Dark: smoky crystal - the cloth glows through, dimmed, with a faint grey veil that lifts pure blacks.
-  vec3 darkC = mix(frost, vec3(lum), 0.4) * uDarkTransmit + uSmokeColor * uSmoke;
+  vec3 darkC = mix(frost, vec3(lum), uDarkDesat) * uDarkTransmit + uSmokeColor * uSmoke;
 
   // Light: milky - slightly desaturated and softly lifted by scattered light (relative to the light actually arriving
   // here, so the glass never glows ahead of the cloth while the front is still passing), soft inner shadow at the bottom.

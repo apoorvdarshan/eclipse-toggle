@@ -1,13 +1,13 @@
 import { bump, lerp, smoothstep } from '../../core/util/math';
 
 /** Width of the soft light-front band (normalised distance) — must match `soft` in GLSL themeField(). */
-export const FRONT_SOFT = 0.24;
+export const FRONT_SOFT = 0.2;
 
 /**
  * How far (normalised distance) the visible satin front may run ahead of this noise-free math: themeField's fbm wobble
- * (±0.085) plus the silk letting light run ahead along crests.
+ * (±0.055) plus the silk letting light run ahead along crests.
  */
-export const FRONT_LEAD = 0.13;
+export const FRONT_LEAD = 0.11;
 
 export interface RevealSample {
   /** 0 = still dark at this point … 1 = lit (light theme reached it). */

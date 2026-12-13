@@ -40,6 +40,7 @@ uniform float uSilkParallax;
 uniform vec4  uSilkRipple;   // x radius (screen heights), y amplitude, z width
 uniform float uSilkDir;      // 1 = going light (warm front) .. 0 = going dark (cool front)
 uniform float uSilkDebug;
+uniform float uSilkHush;     // totality hush depth (how far the night cloth dims while the umbra covers the sun)
 uniform vec3  uSilkKey;      // the cloth's key light (view space, unit): shared pointer-nudged key swung left and lowered
 uniform vec3  uSilkBreathK;  // breathing scalars from the module: x = fold-vertex drift, y/z = fold amplitude swells
 uniform sampler2D tSilkNoise; // 256² tiling RGBA value noise (one random value per texel and channel)
@@ -270,6 +271,7 @@ void main() {
     fr = tf.y;
   }
   float thB = saturate(th + (hn - 0.42) * 1.3 * th * (1.0 - th));   // crests turn a little earlier in the band
+  thB = smoothstep(0.03, 0.97, thB);                                // a decisive ramp across the band, not a smoky haze
 
   // ---------------- frames ----------------
   vec3 V = normalize(vec3(-P0 * 0.22, 1.0));              // mild perspective
@@ -320,8 +322,14 @@ void main() {
   float crestK = uSilkCrest * mix(1.0, 0.5, calm) * (1.0 - 0.75 * knobCalm);
   float fibS = 1.0 + 1.1 * fibC;
 
+  // ---------------- totality hush ----------------
+  // As the umbra closes the night world dims (only the corona and the starlight threads are left), held through
+  // totality; the diamond bead relights it. Gated by the eclipse geometry and the flare channel, so it plays the
+  // same path backwards (dusk → bead snaps off → hush → the crescent's light returns).
+  float hush = smoothstep(0.30, 0.49, uEclipse) * (1.0 - smoothstep(0.497, 0.51, uEclipse)) * (1.0 - uFlare);
+
   // ---------------- the sun (or moon) in the knob: a low point light just above the cloth ----------------
-  float gl = uGlow * 0.9 + uFlare * 2.4;
+  float gl = uGlow * 0.9 * (1.0 - 0.7 * hush) + uFlare * 2.4;
   float moonGate = 1.0 - smoothstep(0.3, 0.6, uEclipse);
   float rakeK = 0.0, sheenKn = 0.0, crestKn = 0.0, glowLobe = 0.0, dFold2 = 1.0;
   if (uEnergy > 1e-3 || gl > 1e-3 || (thB < 1.0 && moonGate > 0.0)) {
@@ -356,6 +364,7 @@ void main() {
     // faint cool moonlight fill from the opposite side
     float mfill = saturate((dot(Nm, vec3(0.6418, -0.4901, 0.6418)) + 0.2) / 1.2);
     dark += MOON_FILL * mfill * mfill * ao;
+    dark *= 1.0 - uSilkHush * hush;
   }
 
   // ---------------- light look: pearl satin, warm shading, white crest lines ----------------
@@ -401,7 +410,7 @@ void main() {
   //     strongest just ahead of the shared front, on still-dark cloth, where low light reads best
   float lead = max(uEnergy * 6.75 * th * (1.0 - th) * (1.0 - th), fr * (1.0 - 0.55 * thB));
   if (lead > 1e-3) {
-    vec3 fcol = mix(vec3(0.70, 0.73, 0.79) * 0.55, sunWarm * 1.35, uSilkDir);   // dusk: soft silver, not blue
+    vec3 fcol = mix(vec3(0.70, 0.73, 0.79) * 0.32, sunWarm * 1.35, uSilkDir);   // dusk: a faint silver, not a grey haze
     float sharpF = mix(0.55, 1.0, uSilkDir);             // dusk is softer
     col += fcol * lead * mix(0.30, 1.0, hn) * mix(1.0, 0.7, calm)
          * (0.55 * rakeK * rakeK + (1.6 * sheenKn + 1.2 * crestKn * sharpF) * fibS + 0.05);

@@ -208,12 +208,18 @@ void main() {
   float tot = smoothstep(0.3, 0.49, uEclipse) * (1.0 - smoothstep(0.5, 0.53, uEclipse)) * (1.0 - uFlare);
   float hushR = exp(-r * r / 3.2);
   float hush = 1.0 - uSpillA.w * tot * hushR;
+  // Under the glass itself the hush holds through the bead (until the sun's edge is out or daylight reaches the
+  // lens): the lens interior stays dark around the diamond ring instead of showing the flash-lit floor as fog.
+  float totLens = smoothstep(0.3, 0.49, uEclipse) * (1.0 - smoothstep(0.5, 0.53, uEclipse)) * (1.0 - theme);
+  float inLens = 1.0 - smoothstep(-0.12, 0.04, kd);
+  float hushLens = totLens * inLens;
+  hush *= 1.0 - 0.7 * hushLens;
 
   // The eclipse hush dims the studio light near the knob too, so the corona owns the moment.
   float causDim = 1.0 - uCausB.w * tot * hushR;
   vec3 add = causCol * focus * causDim;
   float boost = mix(uCausB.x, uCausB.y, theme) * focus * causDim + uCausB.z * core;
-  add += (uMoonCol * moon * moonFall + uSunCol * sun * fall) * (1.0 - 0.75 * theme) + uFlashCol * (uSpillA.z * uFlare) * flashFall;
+  add += (uMoonCol * moon * moonFall + uSunCol * sun * fall) * (1.0 - 0.75 * theme) + uFlashCol * (uSpillA.z * uFlare) * flashFall * (1.0 - 0.85 * hushLens);
   // The advancing light front grazes the floor as it passes (cool early in the story, warm late — like the silk).
   add += mix(uMoonCol, uSunCol, uTheme) * front * 0.04 * fall;
 

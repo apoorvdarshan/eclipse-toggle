@@ -59,8 +59,9 @@ const create: ModuleFactory = (ctx) => {
   const floorUniforms = {
     ...u,
     uKnobA: { value: new THREE.Vector4(0.07, 0.55, 0.32, 0.34) },
-    // w: corner radius scale — mirrors the knob glass (uCornerScale) so shadow/caustic hug its silhouette
-    uKnobB: { value: new THREE.Vector4(0.28, 0.5, 0.2, 1.08) },
+    // w: corner radius scale — mirrors the knob glass (uCornerScale = 1: knobShape already sets the near-stadium
+    // radius ≈ 0.73) so shadow/caustic hug its silhouette
+    uKnobB: { value: new THREE.Vector4(0.28, 0.5, 0.2, 1.0) },
     uCausA: { value: new THREE.Vector4(0.16, 0.45, 0.45, 1) },
     uCausB: { value: new THREE.Vector4(0.5, 1.9, 0.04, 0.6) },
     uSpillA: { value: new THREE.Vector4(0.01, 0.16, 0.1, 0.55) },

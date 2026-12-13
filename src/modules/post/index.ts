@@ -32,6 +32,7 @@ const TWEAKS: ReadonlyArray<readonly [keyof PostSettings, number, number, number
   ['exposureDark', 0.25, 4, 0.01],
   ['exposureLight', 0.25, 4, 0.01],
   ['toneMapper', 0, 1, 1],
+  ['lightNeutral', 0, 1, 0.01],
   ['contrastDark', 0.7, 1.5, 0.01],
   ['contrastLight', 0.7, 1.5, 0.01],
   ['liftDark', -0.3, 0.3, 0.005],

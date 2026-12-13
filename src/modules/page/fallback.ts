@@ -17,7 +17,7 @@ const THEME_KEY = 'eclipse-theme';
 /** Knob centre travel in toggle units — mirrors KNOB_TRAVEL in core/layout.ts (trackW/2 − inset − knobW/2). */
 const TRAVEL = 0.91;
 /** Light-front softness — mirrors `soft` in GLSL themeField(). */
-const SOFT = 0.24;
+const SOFT = 0.2;
 const USER_SOURCES = new Set(['pointer', 'keyboard', 'drag', 'shortcut']);
 /** Screen-space direction of the satin folds (lower-left → upper-right), y down. */
 const FOLD = [0.92, -0.39] as const;

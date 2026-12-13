@@ -124,9 +124,9 @@ const create: ModuleFactory = (ctx) => {
     uSilkSheen: { value: 1 },
     uSilkCrest: { value: 1 },
     uSilkFibre: { value: 1 },
-    uSilkGlint: { value: 1 },
+    uSilkGlint: { value: 0.8 },
     uSilkGlintDensity: { value: 1 },
-    uSilkExpDark: { value: 1 },
+    uSilkExpDark: { value: 0.8 },
     uSilkExpLight: { value: 1 },
     uSilkBreath: { value: 1 },
     uSilkParallax: { value: 1 },
@@ -137,6 +137,7 @@ const create: ModuleFactory = (ctx) => {
     uSilkRipple: { value: new THREE.Vector4(0, 0, RIPPLE.width, 0) },
     uSilkDir: { value: ctx.state.target === 1 ? 1 : 0 },
     uSilkDebug: { value: Number(params.get('silkDebug') ?? 0) || 0 },
+    uSilkHush: { value: 0.6 },
   };
   // Exploration aid: ?silk_Sheen=1.4 overrides uSilkSheen etc. (numeric uniforms only).
   for (const [k, v] of params) {
@@ -184,6 +185,7 @@ const create: ModuleFactory = (ctx) => {
   add(u.uSilkGlintDensity, 'value', 'glint density', 0.4, 2.5);
   add(u.uSilkExpDark, 'value', 'exposure dark', 0.3, 3);
   add(u.uSilkExpLight, 'value', 'exposure light', 0.3, 3);
+  add(u.uSilkHush, 'value', 'totality hush', 0, 0.95);
   add(motion, 'breath', 'breathing', 0, 3);
   add(motion, 'parallax', 'parallax', 0, 3);
   add(u.uSilkLightRot, 'value', 'key azimuth', -1.5, 1.5);

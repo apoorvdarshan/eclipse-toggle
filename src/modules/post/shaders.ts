@@ -197,11 +197,16 @@ varying vec2 vUv;
 void main() {
   vec3 acc = texture2D(tSrc, vUv).rgb * 1.16;
   float wsum = 1.16;
+  // Each tap is a pair of bilinear fetches ±uStep/4 apart: at high resolutions the step exceeds one texel and a
+  // one-texel bead would otherwise fall between taps (a dashed streak).
+  float h = 0.25 * uStep * uTexel.x;
   for (int i = 1; i <= STREAK_TAPS; i++) {
     float x = float(i) * uStep;
     float w = exp(-x / uL1) + 0.16 * exp(-x / uL2);
     vec2 o = vec2(x * uTexel.x, 0.0);
-    acc += (texture2D(tSrc, vUv + o).rgb + texture2D(tSrc, vUv - o).rgb) * w;
+    vec2 d = vec2(h, 0.0);
+    acc += (texture2D(tSrc, vUv + o - d).rgb + texture2D(tSrc, vUv + o + d).rgb
+          + texture2D(tSrc, vUv - o - d).rgb + texture2D(tSrc, vUv - o + d).rgb) * (0.5 * w);
     wsum += 2.0 * w;
   }
   gl_FragColor = vec4(acc / wsum, 1.0);
@@ -275,6 +280,7 @@ uniform float uCAPx;          // lateral CA at the corners (px)
 uniform vec2 uVignette;       // dark, light
 uniform vec2 uExposure;       // dark, light
 uniform float uToneMapper;    // 0 AgX, 1 Khronos PBR Neutral
+uniform float uLightNeutral;  // per-pixel blend toward Khronos Neutral where the world is lit (clean ivory; AgX keeps the night's champagne)
 uniform vec4 uGradeDark;      // x contrast power, y highlight lift, z highlight tint amount, w saturation
 uniform vec4 uGradeLight;
 uniform vec3 uHiTintDark;
@@ -413,7 +419,13 @@ void main() {
 
   col *= mix(uExposure.x, uExposure.y, th);
 
-  vec3 tm = uToneMapper < 0.5 ? ecAgX(col) : ecNeutral(col);
+  // AgX for the night (keeps champagne highlights from going mustard), Khronos Neutral for the day (pearl/ivory
+  // instead of AgX's grey), blended per pixel by the shared light front like the rest of the grade.
+  float nk = uToneMapper > 0.5 ? 1.0 : saturate(uLightNeutral * th);
+  vec3 tm;
+  if (nk <= 0.0) tm = ecAgX(col);
+  else if (nk >= 1.0) tm = ecNeutral(col);
+  else tm = mix(ecAgX(col), ecNeutral(col), nk);
   vec3 s = ecSrgbEncode(tm);
 
   // Grade (display-encoded space), mixed per pixel by the local theme.

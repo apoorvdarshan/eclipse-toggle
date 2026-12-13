@@ -64,6 +64,8 @@ export interface PostSettings {
   exposureLight: number;
   /** 0 = AgX (matches the core OutputPass), 1 = Khronos PBR Neutral. */
   toneMapper: number;
+  /** With AgX: how much of Khronos Neutral to blend in where the world is lit (per pixel, follows the light front). */
+  lightNeutral: number;
   contrastDark: number;
   contrastLight: number;
   liftDark: number;
@@ -123,6 +125,7 @@ export const DEFAULT_SETTINGS: PostSettings = {
   exposureDark: 1.0,
   exposureLight: 1.0,
   toneMapper: 0,
+  lightNeutral: 1,
   contrastDark: 1.08,
   contrastLight: 1.0,
   liftDark: 0.0,
@@ -130,11 +133,11 @@ export const DEFAULT_SETTINGS: PostSettings = {
   tintDark: 0.5,
   tintLight: 0.4,
   warmthDark: 0.7,
-  warmthLight: 0.8,
+  warmthLight: 0.55,
   roseDark: 1.0,
   roseLight: 0.3,
   satDark: 0.95,
-  satLight: 1.08,
+  satLight: 1.0,
   blackDark: 0.008,
   grain: 0.012,
   dither: 1.0,
@@ -310,6 +313,7 @@ export class EclipsePostPass extends Pass {
       uVignette: { value: new THREE.Vector2() },
       uExposure: { value: new THREE.Vector2(1, 1) },
       uToneMapper: { value: 0 },
+      uLightNeutral: { value: 1 },
       uGradeDark: { value: new THREE.Vector4(1, 0, 0, 1) },
       uGradeLight: { value: new THREE.Vector4(1, 0, 0, 1) },
       uHiTintDark: { value: new THREE.Vector3(1, 1, 1) },
@@ -455,6 +459,7 @@ export class EclipsePostPass extends Pass {
     const ex = f.light.exposure * this.ctx.renderer.toneMappingExposure;
     fu.uExposure.value.set(s.exposureDark * ex, s.exposureLight * ex);
     fu.uToneMapper.value = s.toneMapper >= 0.5 ? 1 : 0;
+    fu.uLightNeutral.value = s.lightNeutral;
     fu.uGradeDark.value.set(s.contrastDark, s.liftDark, s.tintDark, s.satDark);
     fu.uGradeLight.value.set(s.contrastLight, s.liftLight, s.tintLight, s.satLight);
     highlightTint(s.warmthDark, s.roseDark, fu.uHiTintDark.value as THREE.Vector3);
