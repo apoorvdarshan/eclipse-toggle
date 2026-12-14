@@ -537,7 +537,7 @@ try {
         await page.evaluate(() => window.__app.ctx.api.setTarget(1, { instant: true, source: 'test' }));
       }
       // Focus the switch with the keyboard (no pointer has ever entered: the toggle is untilted).
-      for (let i = 0; i < 4 && !(await page.evaluate(() => document.activeElement?.hasAttribute('data-eclipse-switch'))); i++) await page.keyboard.press('Tab');
+      for (let i = 0; i < 12 && !(await page.evaluate(() => document.activeElement?.hasAttribute('data-eclipse-switch'))); i++) await page.keyboard.press('Tab');
       assert(await page.evaluate(() => document.activeElement?.matches('[data-eclipse-switch]:focus-visible')), 'switch focused and :focus-visible');
       await H.resumeLoop(page);
       await H.until(page, () => window.__app.ctx.state.focus > 0.98, null, 5000);
@@ -565,7 +565,7 @@ try {
     // Forced colors (Windows High Contrast): the WebGL ring is invisible there, so a native outline must take over.
     await page.emulateMedia({ forcedColors: 'active' });
     await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
-    for (let i = 0; i < 4 && !(await page.evaluate(() => document.activeElement?.hasAttribute('data-eclipse-switch'))); i++) await page.keyboard.press('Tab');
+    for (let i = 0; i < 12 && !(await page.evaluate(() => document.activeElement?.hasAttribute('data-eclipse-switch'))); i++) await page.keyboard.press('Tab');
     const fc = await page.evaluate(() => {
       const el = document.querySelector('[data-eclipse-switch]');
       const cs = getComputedStyle(el);
