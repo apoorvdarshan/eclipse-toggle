@@ -1,5 +1,7 @@
 # Eclipse
 
+Live: https://eclipse.apoorvdarshan.com
+
 A real-time dark/light mode toggle built with Three.js. Click it and the moon slides across the sun inside a liquid-glass
 knob: the crescent thins to a corona ring, a diamond-ring flash breaks out, and daylight pours from the knob across
 black satin until the whole page is pearl. Going back, dusk closes in from the edges and the light gathers into the sun
@@ -118,3 +120,7 @@ Without WebGL2, or with `?nowebgl`, the page falls back to a pure DOM/CSS versio
 choreography and spring, keyboard and drag support, persistence and theme sync, on a satin backdrop painted once into a
 canvas. With JavaScript off, a short message is shown instead. Sound starts only after a user gesture and is off in
 capture mode.
+
+## Deploy
+
+Hosted as static assets on Cloudflare Workers (`wrangler.jsonc`). `npm run deploy` builds and deploys to https://eclipse.apoorvdarshan.com; `node scripts/live-check.mjs https://eclipse.apoorvdarshan.com` loads the live page headlessly and reports console errors.

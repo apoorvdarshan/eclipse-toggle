@@ -1,0 +1,15 @@
+{
+  // Static site: the Vite build in dist/ (assets only, no Worker script).
+  // Deploy with `npm run deploy` (wrangler runs the build first); serves https://eclipse.apoorvdarshan.com.
+  "name": "eclipse-toggle",
+  "compatibility_date": "2026-12-14",
+  "build": {
+    "command": "npm run build"
+  },
+  "assets": {
+    "directory": "dist"
+  },
+  "routes": [
+    { "pattern": "eclipse.apoorvdarshan.com", "custom_domain": true }
+  ]
+}
