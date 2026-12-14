@@ -124,3 +124,7 @@ capture mode.
 ## Deploy
 
 Hosted as static assets on Cloudflare Workers (`wrangler.jsonc`). `npm run deploy` builds and deploys to https://eclipse.apoorvdarshan.com; `node scripts/live-check.mjs https://eclipse.apoorvdarshan.com` loads the live page headlessly and reports console errors.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "description": "Eclipse: a real-time Three.js dark/light mode toggle where the moon and the sun trade places in an eclipse.",
+  "license": "MIT",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
