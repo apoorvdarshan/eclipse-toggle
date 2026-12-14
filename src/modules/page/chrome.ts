@@ -1,6 +1,7 @@
 import { bump, clamp, damp, smoothstep } from '../../core/util/math';
 import { revealAt, type RevealSample } from './reveal';
 import { socialNavHTML } from './social';
+import { formatVisits, loadVisits, shareEclipse, sourceShareHTML } from './extras';
 
 /** Everything the chrome needs per frame (the WebGL page and the CSS fallback both provide it). */
 export interface ChromeFrame {
@@ -148,6 +149,10 @@ export class Chrome {
   private readonly persistHint: boolean;
   private readonly onMuteClick: (() => void) | null = null;
   private readonly onKeysClick: (() => void) | null = null;
+  private readonly shareButton: HTMLButtonElement | null = null;
+  private readonly onShareClick: (() => void) | null = null;
+  private readonly visitsEl: HTMLElement | null = null;
+  private shareTipTimer = 0;
   private soundItem: Item | null = null;
   private keysS = -1;
   private keysF = -1;
@@ -160,18 +165,21 @@ export class Chrome {
     head.className = 'ec-chrome ec-chrome--head';
     head.innerHTML = `
 <header class="ec-top">
-  <h1 class="ec-wordmark ec-item">${markSVG(id)}<span class="ec-wordmark__text">Eclipse</span></h1>
+  <div class="ec-brand">
+    <h1 class="ec-wordmark ec-item">${markSVG(id)}<span class="ec-wordmark__text">Eclipse</span></h1>
+    <p class="ec-visits ec-item" hidden></p>
+  </div>
 </header>`;
     container.insertBefore(head, container.firstChild);
     this.head = head;
-    const tools = opts.mute || opts.shortcuts;
     const root = document.createElement('div');
     root.className = 'ec-chrome';
     root.innerHTML = `
-${tools ? `<div class="ec-tools">
+<div class="ec-tools">
+  ${sourceShareHTML()}
   ${opts.shortcuts ? `<button class="ec-keys" type="button" aria-label="Keyboard shortcuts" aria-pressed="true">${keysSVG()}</button>` : ''}
   ${opts.mute ? `<button class="ec-sound ec-item" type="button" aria-label="Mute sound" aria-pressed="false" aria-keyshortcuts="M">${soundSVG()}</button>` : ''}
-</div>` : ''}
+</div>
 <footer class="ec-bottom">
   ${socialNavHTML()}
   <p class="ec-hint ec-item"><span class="ec-hint__inner"><span class="ec-hint__fine">Click, drag, or press <kbd>D</kbd></span><span class="ec-hint__nokeys">Click or drag to switch</span><span class="ec-hint__coarse">Tap or drag to switch</span></span></p>
@@ -211,6 +219,31 @@ ${tools ? `<div class="ec-tools">
       this.onMuteClick = () => cb();
       this.muteButton.addEventListener('click', this.onMuteClick);
       this.setMuted(opts.mute.muted, true);
+    }
+    this.shareButton = root.querySelector<HTMLButtonElement>('.ec-share');
+    if (this.shareButton) {
+      const btn = this.shareButton;
+      this.onShareClick = () => {
+        void shareEclipse().then((r) => {
+          if (r === 'copied' || r === 'failed') {
+            btn.classList.toggle('is-failed', r === 'failed');
+            btn.classList.add('is-tip');
+            window.clearTimeout(this.shareTipTimer);
+            this.shareTipTimer = window.setTimeout(() => btn.classList.remove('is-tip'), 1800);
+            this.announce(r === 'copied' ? 'Link copied' : 'Could not copy the link');
+          }
+        });
+      };
+      btn.addEventListener('click', this.onShareClick);
+    }
+    this.visitsEl = head.querySelector<HTMLElement>('.ec-visits');
+    if (this.visitsEl) {
+      const el = this.visitsEl;
+      loadVisits((n) => {
+        el.textContent = formatVisits(n);
+        el.hidden = false;
+        requestAnimationFrame(() => el.classList.add('is-in'));
+      });
     }
     this.keysButton = root.querySelector<HTMLButtonElement>('.ec-keys');
     if (this.keysButton && opts.shortcuts) {
@@ -435,6 +468,8 @@ ${tools ? `<div class="ec-tools">
   dispose(): void {
     if (this.muteButton && this.onMuteClick) this.muteButton.removeEventListener('click', this.onMuteClick);
     if (this.keysButton && this.onKeysClick) this.keysButton.removeEventListener('click', this.onKeysClick);
+    if (this.shareButton && this.onShareClick) this.shareButton.removeEventListener('click', this.onShareClick);
+    window.clearTimeout(this.shareTipTimer);
     window.clearTimeout(this.liveTimer);
     this.root.remove();
     this.head.remove();

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Eclipse — a dark mode toggle</title>
+    <title>Eclipse — a Three.js dark mode toggle with a solar eclipse</title>
     <meta name="description" content="A real-time dark and light mode toggle: the moon slides across the sun, a diamond ring flashes, and daylight pours over satin. Drag the knob to scrub the eclipse. Built with Three.js." />
     <meta name="apple-mobile-web-app-title" content="Eclipse" />
     <meta name="color-scheme" content="dark light" />
@@ -11,7 +11,7 @@
     <meta name="format-detection" content="telephone=no" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Eclipse" />
-    <meta property="og:title" content="Eclipse — a dark mode toggle" />
+    <meta property="og:title" content="Eclipse — a Three.js dark mode toggle with a solar eclipse" />
     <meta property="og:description" content="The moon slides across the sun, a diamond ring flashes, and daylight pours over satin. A real-time Three.js theme switch." />
     <meta property="og:url" content="https://eclipse.apoorvdarshan.com/" />
     <meta property="og:image" content="https://eclipse.apoorvdarshan.com/og.jpg" />
@@ -20,8 +20,77 @@
     <meta property="og:image:alt" content="A glass toggle with a crescent moon on black satin" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://eclipse.apoorvdarshan.com/og.jpg" />
+    <meta name="author" content="Apoorv Darshan" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta name="twitter:site" content="@apoorvdarshan" />
+    <meta name="twitter:creator" content="@apoorvdarshan" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebApplication",
+            "@id": "https://eclipse.apoorvdarshan.com/#app",
+            "name": "Eclipse",
+            "alternateName": "Eclipse dark mode toggle",
+            "url": "https://eclipse.apoorvdarshan.com/",
+            "description": "A real-time dark and light mode toggle built with Three.js: the moon slides across the sun inside a liquid-glass knob, a diamond ring flashes, and daylight pours over satin. Drag the knob to scrub the eclipse.",
+            "applicationCategory": "DesignApplication",
+            "operatingSystem": "Any",
+            "browserRequirements": "Requires WebGL2 (falls back to a CSS toggle without it)",
+            "isAccessibleForFree": true,
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            },
+            "image": "https://eclipse.apoorvdarshan.com/og.jpg",
+            "screenshot": "https://eclipse.apoorvdarshan.com/og.jpg",
+            "keywords": "dark mode toggle, light mode, theme switch, Three.js, WebGL, liquid glass, solar eclipse, UI animation",
+            "license": "https://opensource.org/licenses/MIT",
+            "author": {
+              "@id": "https://apoorvdarshan.com/#person"
+            },
+            "sameAs": [
+              "https://github.com/apoorvdarshan/eclipse-toggle"
+            ]
+          },
+          {
+            "@type": "SoftwareSourceCode",
+            "name": "eclipse-toggle",
+            "codeRepository": "https://github.com/apoorvdarshan/eclipse-toggle",
+            "programmingLanguage": [
+              "TypeScript",
+              "GLSL"
+            ],
+            "runtimePlatform": "Web browser (WebGL2)",
+            "license": "https://opensource.org/licenses/MIT",
+            "author": {
+              "@id": "https://apoorvdarshan.com/#person"
+            },
+            "targetProduct": {
+              "@id": "https://eclipse.apoorvdarshan.com/#app"
+            }
+          },
+          {
+            "@type": "Person",
+            "@id": "https://apoorvdarshan.com/#person",
+            "name": "Apoorv Darshan",
+            "url": "https://apoorvdarshan.com",
+            "sameAs": [
+              "https://github.com/apoorvdarshan",
+              "https://x.com/apoorvdarshan",
+              "https://www.instagram.com/apoorvxi",
+              "https://ko-fi.com/apoorvdarshan"
+            ]
+          }
+        ]
+      }
+    </script>
     <link rel="canonical" href="https://eclipse.apoorvdarshan.com/" />
-    <meta name="twitter:title" content="Eclipse — a dark mode toggle" />
+    <meta name="twitter:title" content="Eclipse — a Three.js dark mode toggle with a solar eclipse" />
     <meta name="twitter:description" content="The moon slides across the sun, a diamond ring flashes, and daylight pours over satin. A real-time Three.js theme switch." />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3CradialGradient id='c' cx='16' cy='16' r='14' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0.5' stop-color='%23e7cc9e' stop-opacity='0'/%3E%3Cstop offset='0.6' stop-color='%23e7cc9e' stop-opacity='0.5'/%3E%3Cstop offset='1' stop-color='%23e7cc9e' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='%230b090c'/%3E%3Ccircle cx='16' cy='16' r='14' fill='url(%23c)'/%3E%3Ccircle cx='16' cy='16' r='7.4' fill='%23050407' stroke='%23f3e2c2' stroke-width='1.7'/%3E%3Ccircle cx='21.3' cy='10.7' r='2.2' fill='%23fff8ec'/%3E%3C/svg%3E" />
     <style>

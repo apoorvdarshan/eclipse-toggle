@@ -1,14 +1,23 @@
 {
-  // Static site: the Vite build in dist/ (assets only, no Worker script).
+  // Eclipse site: static assets from the Vite build in dist/, plus a small Worker for /api/* (visitor counter).
   // Deploy with `npm run deploy` (wrangler runs the build first); serves https://eclipse.apoorvdarshan.com.
   "name": "eclipse-toggle",
+  "main": "worker/index.js",
   "compatibility_date": "2026-12-14",
+  "workers_dev": false,
+  "preview_urls": false,
   "build": {
     "command": "npm run build"
   },
   "assets": {
-    "directory": "dist"
+    "directory": "dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
   },
+  "durable_objects": {
+    "bindings": [{ "name": "VISITS", "class_name": "VisitCounter" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VisitCounter"] }],
   "routes": [
     { "pattern": "eclipse.apoorvdarshan.com", "custom_domain": true }
   ]
