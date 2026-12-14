@@ -483,3 +483,102 @@ body {
     outline-color: Highlight;
   }
 }
+
+/* ───────────────────────── author links ───────────────────────── */
+/* Four quiet glyphs on the bottom-left, same ink, halo and hit areas as the sound button. */
+.ec-bottom {
+  grid-template-areas: 'social hint status';
+}
+.ec-hint {
+  grid-area: hint;
+}
+.ec-status {
+  grid-area: status;
+}
+.ec-social {
+  grid-area: social;
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: -9px 0 -9px -9px;
+}
+.ec-social__link {
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: color-mix(in oklab, var(--ec-ink), var(--ec-warm) calc(var(--f) * 45%));
+  text-shadow: none;
+  opacity: 0.6;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    opacity 0.25s ease,
+    background-color 0.25s ease;
+}
+:root[data-theme='light'] .ec-social__link {
+  opacity: 0.8;
+}
+.ec-social__link:hover {
+  opacity: 1;
+  background-color: color-mix(in oklab, currentColor 8%, transparent);
+}
+.ec-social__link:active {
+  background-color: color-mix(in oklab, currentColor 13%, transparent);
+}
+.ec-social__link:focus {
+  outline: none;
+}
+.ec-social__link:focus-visible {
+  opacity: 1;
+  outline: 1px solid currentColor;
+  outline-offset: -2px;
+}
+.ec-social__glyph {
+  display: block;
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+  filter: drop-shadow(0 0 1px var(--ec-halo-tight)) drop-shadow(0 0 6px var(--ec-halo));
+}
+@media (pointer: coarse) {
+  .ec-social {
+    gap: 0;
+    margin: -13px 0 -13px -13px;
+  }
+  .ec-social__link {
+    width: 44px;
+    height: 44px;
+  }
+  .ec-social__glyph {
+    width: 16px;
+    height: 16px;
+  }
+}
+/* Phones: the links get their own centred row above the hint and the theme word. */
+@media (max-width: 640px) {
+  .ec-bottom {
+    grid-template-areas:
+      'social social social'
+      '. hint status';
+    row-gap: 6px;
+  }
+  .ec-social {
+    justify-self: center;
+    margin: 0;
+  }
+}
+.ec-capture .ec-social__link {
+  transition: none !important;
+}
+@media (forced-colors: active) {
+  .ec-social__link {
+    color: LinkText;
+  }
+  .ec-social__glyph {
+    filter: none;
+  }
+}

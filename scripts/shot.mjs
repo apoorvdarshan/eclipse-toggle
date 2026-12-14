@@ -22,6 +22,7 @@ const USAGE = `node scripts/shot.mjs --out DIR [options]
                      → DIR/video.mp4 + DIR/video-sheet.png (24 frames, 6x4)   --keep-frames keeps DIR/frames/
   --query "a=1&b=2"  extra URL params (e.g. debug=1, q=low, nowebgl=1)
   --reduced          emulate prefers-reduced-motion     --scheme light|dark   emulate prefers-color-scheme
+  --mobile           emulate a touch phone (isMobile, hasTouch, iPhone UA)
   --format png|jpg   still format (default png)         --verbose             echo page console to stderr`;
 
 const CHROME_ARGS = [
@@ -120,6 +121,14 @@ try {
     deviceScaleFactor: dpr,
     reducedMotion: args.reduced ? 'reduce' : 'no-preference',
     colorScheme: args.scheme === 'light' ? 'light' : 'dark',
+    ...(args.mobile
+      ? {
+          isMobile: true,
+          hasTouch: true,
+          userAgent:
+            'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+        }
+      : {}),
   });
   const page = await context.newPage();
   await page.route('**/favicon.ico', (r) => r.fulfill({ status: 204, body: '' }));

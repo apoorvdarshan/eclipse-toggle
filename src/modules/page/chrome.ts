@@ -1,5 +1,6 @@
 import { bump, clamp, damp, smoothstep } from '../../core/util/math';
 import { revealAt, type RevealSample } from './reveal';
+import { socialNavHTML } from './social';
 
 /** Everything the chrome needs per frame (the WebGL page and the CSS fallback both provide it). */
 export interface ChromeFrame {
@@ -172,6 +173,7 @@ ${tools ? `<div class="ec-tools">
   ${opts.mute ? `<button class="ec-sound ec-item" type="button" aria-label="Mute sound" aria-pressed="false" aria-keyshortcuts="M">${soundSVG()}</button>` : ''}
 </div>` : ''}
 <footer class="ec-bottom">
+  ${socialNavHTML()}
   <p class="ec-hint ec-item"><span class="ec-hint__inner"><span class="ec-hint__fine">Click, drag, or press <kbd>D</kbd></span><span class="ec-hint__nokeys">Click or drag to switch</span><span class="ec-hint__coarse">Tap or drag to switch</span></span></p>
   <p class="ec-status ec-item" aria-hidden="true"><span class="ec-status__words"><span class="ec-status__word ec-status__word--dark">Dark</span><span class="ec-status__word ec-status__word--light">Light</span></span></p>
 </footer>
