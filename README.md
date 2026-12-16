@@ -1,28 +1,25 @@
 # Eclipse
 
-[Try the switch](https://eclipse.apoorvdarshan.com/) · [Watch it loop](https://eclipse.apoorvdarshan.com/?demo) · [Explore the timing](https://eclipse.apoorvdarshan.com/?debug)
+Live: https://eclipse.apoorvdarshan.com
 
-Eclipse is a Three.js theme switch that turns a solar eclipse into the transition between dark and light mode.
-Drag the glass knob slowly to the centre until the crescent closes into a thin ring. Keep moving towards the sun
-to see the diamond flash and daylight spread across the satin. Reverse the drag and watch dusk close in from the edges.
-
-[![A glass toggle with a crescent moon on black satin](public/og.jpg)](https://eclipse.apoorvdarshan.com/)
+A real-time dark/light mode toggle built with Three.js. Click it and the moon slides across the sun inside a liquid-glass
+knob: the crescent thins to a corona ring, a diamond-ring flash breaks out, and daylight pours from the knob across
+black satin until the whole page is pearl. Going back, dusk closes in from the edges and the light gathers into the sun
+before the crescent returns. It is interactive, not a canned video: you can drag the knob to scrub the eclipse, and the
+page theme really switches, in sync with the light front.
 
 Inspired by @matteodotsui's dark mode toggle concept.
 
-## Run locally
+## Run
 
-Use Node.js 20.19+ on the 20.x line, or 22.12+ (Vite 8).
+Needs Node.js 20.19+ or 22.12+ (Vite 8).
 
 ```sh
-git clone https://github.com/apoorvdarshan/eclipse-toggle.git
-cd eclipse-toggle
-npm ci
-npm run dev
+npm i
+npm run dev       # dev server on http://127.0.0.1:5173
+npm run build     # type-check (tsc --noEmit) + production build into dist/
+npm run preview   # serve the production build
 ```
-
-Open http://127.0.0.1:5173 or the address Vite prints. To preview the production build, run
-`npm run build` (type-checks with `tsc --noEmit` and builds into `dist/`), then `npm run preview`.
 
 ## Controls
 
@@ -40,9 +37,6 @@ The toggle tilts gently toward the pointer and lifts on hover. `prefers-reduced-
 the theme follows `prefers-color-scheme` until you choose one.
 
 ## URL parameters
-
-Combine options with `&`. For example, [watch the loop with frame timings](https://eclipse.apoorvdarshan.com/?demo&stats)
-or [try the fallback without WebGL](https://eclipse.apoorvdarshan.com/?nowebgl).
 
 | Parameter | Effect |
 |---|---|
@@ -64,23 +58,7 @@ Capture tooling (deterministic rendering, used by the scripts below):
 Module test hooks: `qstart`, `qidle`, `qnotimer`, `qload` (quality), `bloom=0`, `tm`, `posttest` (post),
 `ctrlviz` (controller overlay), `knobbench`, `knobview` (knob), `trackbg` (track).
 
-## How the eclipse works
-
-The [controller](src/modules/controller/README.md) moves a single progress value, `p`, from 0 (dark) to 1 (light).
-[The choreography](src/core/choreo.ts) slows the switch near totality. The ring stays visible for about half a
-second on a normal click, but you can hold it there as long as you like by dragging.
-
-| Progress `p` | What to look for when moving towards light |
-|---|---|
-| 0.39 | The crescent closes into a ring. |
-| 0.466 | The ring narrows to a hairline and the corona brightens. |
-| 0.51 | The diamond flashes as light starts to spread. |
-| 0.58–0.88 | The sun's rays open out. |
-
-Use these progress values with [headless capture](#headless-capture)
-to inspect individual frames.
-
-### Rendering pipeline
+## Architecture
 
 Vite + strict TypeScript + three r187 (WebGL2), GLSL in template strings, no other runtime dependencies besides lil-gui
 (loaded only for `?debug`).
@@ -117,7 +95,7 @@ committed theme, `--eclipse-t` (0 dark … 1 light) and `--eclipse-page-bg` foll
 deterministic stills or video, and exits non-zero on any shader compile error or module exception.
 
 ```sh
-node scripts/shot.mjs --out .shots/run --p 0,0.39,0.466,0.51,0.7,1 --sheet --size 1440x900 --dpr 2   # stills + contact sheet
+node scripts/shot.mjs --out .shots/run --p 0,0.47,0.7,1 --sheet --size 1440x900 --dpr 2   # stills + contact sheet
 node scripts/shot.mjs --out .shots/video --video 8          # 30 fps, toggles at 1 s and 4.5 s → video.mp4 + sheet
 node scripts/shot.mjs --out .shots/fallback --query nowebgl=1 --p 0,1
 ```
@@ -139,7 +117,7 @@ WebGL2 is required for the full experience: current Chrome, Edge, Firefox and Sa
 adapts to the device (resolution, background scale, bloom), and changes are only applied while the toggle is at rest.
 
 Without WebGL2, or with `?nowebgl`, the page falls back to a pure DOM/CSS version of the same toggle: the same
-choreography with a simpler spring, keyboard and drag support, persistence and theme sync, on a satin backdrop painted once into a
+choreography and spring, keyboard and drag support, persistence and theme sync, on a satin backdrop painted once into a
 canvas. With JavaScript off, a short message is shown instead. Sound starts only after a user gesture and is off in
 capture mode.
 
