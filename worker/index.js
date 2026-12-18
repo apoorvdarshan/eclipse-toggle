@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { automated } from './visitor.js';
 
 /**
  * Eclipse site Worker: static assets (dist/) plus one API route.
@@ -54,11 +55,11 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/api/visits') {
       if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'method not allowed' }, 405);
-      const increment = request.method === 'POST';
-      if (increment) {
+      if (request.method === 'POST') {
         const origin = request.headers.get('origin');
         if (origin && origin !== url.origin) return json({ error: 'forbidden' }, 403);
       }
+      const increment = request.method === 'POST' && !automated(request);
       const stub = env.VISITS.get(env.VISITS.idFromName('global'));
       const visits = await stub.visit(increment, increment ? await clientId(request) : '');
       return json({ visits });
